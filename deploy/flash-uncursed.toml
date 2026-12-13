@@ -1,0 +1,27 @@
+# Qwen3.8-Flash-Next-Uncursed: Flash-Next with uncursed's memory (the session's log.md and the log_shell tool).
+# thor-router would serve this instance as a meta model of that name; the instance calls the router back as
+# Qwen3.8-Flash-Next. Run: systemctl --user start uncursed@flash-uncursed (deploy/uncursed@.service).
+[listen]
+host = "127.0.0.1"
+port = 4300
+
+[upstream]
+url = "http://127.0.0.1:4000"
+model = "Qwen3.8-Flash-Next"
+
+[store]
+path = "/containers/localinfer/.local/state/uncursed/flash-uncursed/uncursed.db"
+
+[log]
+dir = "/containers/localinfer/.local/state/uncursed/flash-uncursed/logs"
+
+# [meta]: the defaults (compaction from 24k estimated tokens, the compacted view from 48k)
+
+[tool]
+kind = "shell"
+
+[[compactor.backends]]
+name = "router"
+url = "http://127.0.0.1:4000"
+model = "Qwen3.8-Flash-Next"
+headers = { "x-router-background" = "1" }

@@ -1,0 +1,1509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="uncursed: a proxy that gives an agent one plain log.md of its whole history and a read-only shell to read it.">
+<title>uncursed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: a 68ch reading column on cool paper. The log.md printout (green-bar, tractor-feed) is the one wide object:
+   beside the hero copy on desktop, under it on phones. Highlighter yellow marks only what reached the model. */
+:root{
+  --bg:#eef1ec;
+  --paper:#fbfcf9;
+  --band:#e1ede0;
+  --ink:#1a2431;
+  --ink-2:#4f5d6c;
+  --rule:#c9d3c8;
+  --accent:#1b6a4a;
+  --mark:#ffe25e;
+  --mark-soft:#fff2b0;
+  --mark-ink:#1a2431;
+  --hole:#dde3da;
+  --code:#e2e8df;
+  --fold:#7f8b97;
+  --shadow:rgba(26,50,38,.18);
+  --font-display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --measure:68ch;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111619; --paper:#171e22; --band:#1c2a25; --ink:#e2e8e3; --ink-2:#a0aca6; --rule:#2d3934;
+    --accent:#7cd0a5; --mark:#f0cf45; --mark-soft:#4d4522; --mark-ink:#12171a; --hole:#0b0f11;
+    --code:#1e272b; --fold:#6d7a83; --shadow:rgba(0,0,0,.55); color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111619; --paper:#171e22; --band:#1c2a25; --ink:#e2e8e3; --ink-2:#a0aca6; --rule:#2d3934;
+  --accent:#7cd0a5; --mark:#f0cf45; --mark-soft:#4d4522; --mark-ink:#12171a; --hole:#0b0f11;
+  --code:#1e272b; --fold:#6d7a83; --shadow:rgba(0,0,0,.55); color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+code,kbd{font-family:var(--font-mono);font-size:.88em;background:var(--code);padding:.08em .36em;border-radius:4px}
+p{margin:0 0 14px}
+ul,ol{margin:0;padding:0}
+
+.wrap{max-width:1200px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+@media (min-width:760px){.wrap{padding-left:max(36px,env(safe-area-inset-left,0px));padding-right:max(36px,env(safe-area-inset-right,0px))}}
+.prose{max-width:var(--measure)}
+
+/* ---------- hero ---------- */
+.hero{padding-block:48px 80px}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:56px;align-items:start}
+.eyebrow{font-family:var(--font-mono);font-size:13px;color:var(--accent);letter-spacing:.03em;margin:0}
+h1{font-family:var(--font-display);font-weight:800;font-size:clamp(3.6rem,9.5vw,6.8rem);line-height:.9;letter-spacing:-.04em;margin:10px 0 22px}
+.lede{font-family:var(--font-display);font-weight:600;font-size:clamp(1.3rem,2.3vw,1.6rem);line-height:1.28;letter-spacing:-.01em;max-width:28ch;text-wrap:balance;margin-bottom:18px}
+.hero-copy > p:not(.lede):not(.eyebrow){max-width:56ch;color:var(--ink-2)}
+
+/* the shell */
+.shell{margin-top:30px;border:1px solid var(--rule);border-radius:10px;background:var(--paper)}
+.shell-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--rule);font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2)}
+.shell-head b{color:var(--ink);font-weight:600}
+.scenario{padding:14px 14px 0;font-size:14.5px;line-height:1.55;color:var(--ink-2)}
+.scenario strong{color:var(--ink);font-weight:600}
+.prompt-row{display:flex;align-items:center;gap:8px;margin:12px 14px 0;border:1px solid var(--rule);border-radius:8px;padding:4px 4px 4px 11px;background:var(--bg)}
+.prompt-row:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.ps1{font-family:var(--font-mono);font-size:13.5px;color:var(--accent);white-space:nowrap;font-weight:500}
+#cmd{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:500 14px/1.4 var(--font-mono);padding:8px 0;outline:none}
+.run{font:600 13px/1 var(--font-mono);background:var(--ink);color:var(--paper);border:0;border-radius:6px;padding:9px 13px;cursor:pointer}
+.run:hover{background:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 0}
+.chip{font:400 12.5px/1.3 var(--font-mono);border:1px solid var(--rule);background:transparent;color:var(--ink);padding:5px 9px;border-radius:999px;cursor:pointer;text-align:left}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.out{margin:12px 14px 0;font-family:var(--font-mono);font-size:12.8px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:250px;overflow:auto;background:var(--bg);border-radius:8px;padding:10px 12px;min-height:3.4em}
+.out .e{color:var(--ink-2);font-style:italic}
+.out .x{color:var(--ink-2)}
+.reach{display:flex;gap:9px;align-items:baseline;padding:11px 14px 4px;font-size:13.5px;line-height:1.45;color:var(--ink)}
+.reach .sw{flex:none;width:14px;height:10px;background:var(--mark);border-radius:2px;transform:translateY(1px)}
+.fine{font-size:12.8px;line-height:1.5;color:var(--ink-2);padding:6px 14px 14px;margin:0}
+
+/* the printout */
+.pp-tab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2);padding:0 2px 9px}
+.pp-tab b{color:var(--ink);font-weight:600}
+.paper{position:relative;height:660px;overflow-y:auto;overflow-x:hidden;background:var(--paper);border-radius:3px;box-shadow:0 1px 0 var(--rule),0 18px 40px -22px var(--shadow);overscroll-behavior:contain}
+.sheet{position:relative;padding:14px 40px 18px}
+.sheet::before,.sheet::after{content:"";position:absolute;top:0;bottom:0;width:30px;background:radial-gradient(circle at 50% 50%,var(--hole) 0 5px,transparent 5.6px) center 0/30px 24px repeat-y}
+.sheet::before{left:0;border-right:1px dashed var(--rule)}
+.sheet::after{right:0;border-left:1px dashed var(--rule)}
+.ln{display:grid;grid-template-columns:3ch minmax(0,1fr);gap:12px;font-family:var(--font-mono);font-size:12.8px;line-height:22px;padding:0 8px}
+.ln.band{background:var(--band)}
+.ln .no{text-align:right;color:var(--fold);user-select:none;font-variant-numeric:tabular-nums}
+.ln .tx{white-space:pre-wrap;word-break:break-word;min-width:0}
+.ln.hd .tx{color:var(--accent);font-weight:600}
+.ln.folded .tx{color:var(--ink-2)}
+.ln.hd.folded .tx{color:var(--accent);opacity:.8}
+.ln.hit .tx,.ln.ctx .tx{background-image:linear-gradient(var(--mark),var(--mark));background-repeat:no-repeat;background-size:100% 100%;-webkit-box-decoration-break:clone;box-decoration-break:clone;color:var(--mark-ink);opacity:1;padding:2px 3px;margin:0 -3px;border-radius:2px;animation:swipe .45s cubic-bezier(.3,.7,.3,1) both;animation-delay:var(--d,0ms)}
+.ln.ctx .tx{background-image:linear-gradient(var(--mark-soft),var(--mark-soft));color:var(--ink)}
+@keyframes swipe{from{background-size:0% 100%}to{background-size:100% 100%}}
+.cut{display:flex;align-items:center;gap:10px;margin:7px 0;font-family:var(--font-mono);font-size:11.5px;color:var(--accent);line-height:1.3}
+.cut i{flex:1;border-top:2px dashed var(--accent);min-width:12px}
+.cut span{flex:none;max-width:78%;text-align:center}
+.me{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+
+/* ---------- sections ---------- */
+.sec{padding-block:clamp(52px,8vw,92px);border-top:1px solid var(--rule)}
+.kicker{font-family:var(--font-mono);font-size:13px;color:var(--accent);letter-spacing:.02em;margin:0}
+h2{font-family:var(--font-display);font-size:clamp(1.95rem,3.8vw,2.85rem);line-height:1.06;font-weight:750;letter-spacing:-.02em;text-wrap:balance;margin:8px 0 18px;max-width:24ch}
+h2 code{font-size:.82em;background:none;padding:0;color:var(--accent);font-weight:600}
+h3{font-family:var(--font-display);font-size:1.32rem;line-height:1.2;font-weight:680;letter-spacing:-.01em;margin:48px 0 12px;text-wrap:balance}
+.sub{color:var(--ink-2)}
+
+.four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 48px;margin-top:30px;max-width:1000px}
+.four > div{min-width:0}
+.four h3{margin:0 0 6px;font-size:1.16rem}
+.four p{color:var(--ink-2);margin:0}
+
+/* rewrite diagram */
+.rw{display:grid;grid-template-columns:9.5rem minmax(0,1fr) 2px auto;column-gap:16px;row-gap:14px;align-items:center;margin-top:22px;max-width:1000px}
+.rw-h{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);letter-spacing:.03em}
+.rw-label{font-weight:600;font-size:14.5px;line-height:1.3}
+.rw-prefix,.rw-tail{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
+.rw-cut{align-self:stretch;width:2px;background:repeating-linear-gradient(to bottom,var(--accent) 0 5px,transparent 5px 9px)}
+.rw-tag{display:none;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);width:100%}
+.blk{font-family:var(--font-mono);font-size:12.5px;line-height:1.3;padding:6px 9px;border-radius:4px;border:1px solid var(--rule);background:var(--paper);white-space:nowrap}
+.blk.u{background:var(--band)}
+.blk.sys{background:var(--code);border-color:var(--code)}
+.blk.f{background:transparent;border-style:dashed;color:var(--ink-2)}
+.blk.gap{border:0;background:none;padding-inline:2px;color:var(--ink-2)}
+.blk.warm{background:var(--band);border-color:var(--accent);white-space:normal;flex:1 1 15rem}
+.blk b{color:var(--accent);font-weight:600}
+.warm-parts{margin-top:26px;display:grid;gap:12px;max-width:var(--measure);counter-reset:wp;list-style:none}
+.warm-parts li{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:8px;color:var(--ink-2)}
+.warm-parts li::before{counter-increment:wp;content:counter(wp);font-family:var(--font-mono);font-size:13px;color:var(--accent);font-weight:600;padding-top:2px}
+.warm-parts code{color:var(--ink)}
+
+/* threshold scale */
+.scale{margin-top:20px;max-width:1000px}
+.ticks{position:relative;height:24px;font-family:var(--font-mono);font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;bottom:5px;transform:translateX(-50%);white-space:nowrap}
+.ticks span:first-child{transform:none}
+.bar{display:flex;gap:2px;height:20px}
+.seg{flex-basis:0;min-width:0}
+.seg:first-child{border-radius:4px 0 0 4px}
+.seg:last-child{border-radius:0 4px 4px 0}
+.s-raw,.sw-raw{background:color-mix(in oklab,var(--accent) 16%,var(--bg))}
+.s-fold,.sw-fold{background:color-mix(in oklab,var(--accent) 48%,var(--bg))}
+.s-meta,.sw-meta{background:var(--accent)}
+.s-trim,.sw-trim{background:repeating-linear-gradient(135deg,var(--ink-2) 0 2px,transparent 2px 6px)}
+.unit{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);margin-top:8px}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin:24px 0 0}
+.legend > div{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px 12px;min-width:0}
+.legend .sw{width:16px;height:12px;border-radius:2px;margin-top:6px;grid-row:span 2}
+.legend dt{font-weight:600;font-size:15px}
+.legend dd{margin:0;color:var(--ink-2);font-size:15px}
+
+/* log format */
+.fmt{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;align-items:start;margin-top:26px;max-width:1080px}
+.fmt pre{margin:0;font-family:var(--font-mono);font-size:13px;line-height:22px;background:var(--paper);border-radius:3px;padding:12px 16px;overflow-x:auto;box-shadow:0 1px 0 var(--rule)}
+.fmt pre .h{color:var(--accent);font-weight:600}
+.rules{display:grid;gap:12px;list-style:none}
+.rules li{color:var(--ink-2);padding-left:16px;position:relative}
+.rules li::before{content:"";position:absolute;left:0;top:.72em;width:6px;height:2px;background:var(--accent)}
+.rules code{color:var(--ink)}
+
+/* table */
+.tbl{overflow-x:auto;margin-top:24px;max-width:900px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);font-weight:500;border-bottom:1.5px solid var(--ink);padding:8px 16px 8px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:11px 16px 11px 0;vertical-align:top}
+td s{color:var(--ink-2);text-decoration-thickness:1.5px;text-decoration-color:var(--fold)}
+td.now{font-weight:500}
+td.mono,th.mono{font-family:var(--font-mono);font-size:13.5px;font-variant-numeric:tabular-nums}
+
+/* three ideas */
+.ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:34px;max-width:1120px;border-top:2px solid var(--ink)}
+.idea{position:relative;min-width:0;padding:24px 30px 0}
+.idea:first-child{padding-left:0}
+.idea:last-child{padding-right:0}
+.idea + .idea::before{content:"+";position:absolute;left:0;top:0;transform:translate(-50%,-56%);font:700 1.75rem/1 var(--font-display);color:var(--accent);background:var(--bg);padding:0 .22em}
+.idea .src{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);margin:0}
+.idea .src a{color:var(--ink-2)}
+.idea h3{margin:8px 0 10px;font-size:1.36rem}
+.idea .claim{color:var(--ink-2)}
+.idea .here,.idea .left{font-size:15px;margin:0 0 12px}
+.idea .here b,.idea .left b{display:block;font-family:var(--font-mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin-bottom:3px}
+.idea .here b{color:var(--accent)}
+.idea .left{color:var(--ink-2)}
+.idea .left b{color:var(--ink-2)}
+.sum{margin:34px 0 14px;max-width:46ch;font-family:var(--font-display);font-size:clamp(1.2rem,2.2vw,1.5rem);line-height:1.32;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
+.sum span{color:var(--accent);margin-right:.3em}
+
+/* vs compaction alone */
+.vs-wrap{max-width:1080px}
+.vs{table-layout:fixed}
+.vs thead th:first-child{width:13rem}
+.vs thead th.u{color:var(--accent)}
+.vs tbody th{font-family:var(--font-body);font-size:15px;letter-spacing:0;text-transform:none;font-weight:600;color:var(--ink);white-space:normal;border-bottom:1px solid var(--rule);padding:12px 16px 12px 0;vertical-align:top;line-height:1.4}
+.vs td{color:var(--ink-2);padding-block:12px}
+.vs td.u{color:var(--ink)}
+.vs td small{display:block;margin-top:4px;font-size:13.5px;color:var(--ink-2)}
+.vs-note{margin-top:22px;max-width:var(--measure);color:var(--ink-2)}
+.vs-note b{color:var(--ink)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* evidence */
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:48px;margin-top:28px;max-width:1000px;border-top:1px solid var(--rule)}
+.stat{padding:22px 0 24px;border-bottom:1px solid var(--rule);min-width:0}
+.stat .n{font-family:var(--font-display);font-size:clamp(2.3rem,4.6vw,3.3rem);font-weight:750;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat .n small{font-size:.42em;font-weight:500;color:var(--ink-2);letter-spacing:0;margin-left:.25em}
+.stat p{color:var(--ink-2);margin:10px 0 0;max-width:46ch}
+.dots{margin-top:22px;max-width:900px}
+.drow{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:18px;align-items:center;border-bottom:1px solid var(--rule);padding:6px 0}
+.dlabel{font-size:14.5px;line-height:1.3;font-weight:500}
+.dlabel small{display:block;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);font-weight:400;margin-top:2px}
+.track{position:relative;height:46px;margin-inline:8px}
+.track::before{content:"";position:absolute;left:0;right:0;top:31px;border-top:1px solid var(--rule)}
+.gl{position:absolute;top:8px;bottom:0;border-left:1px dotted var(--rule)}
+.dot{position:absolute;top:25px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg);cursor:default;padding:0;border:0}
+.dot.base{background:var(--bg);border:2.5px solid var(--ink-2)}
+.dot::before{content:"";position:absolute;inset:-9px}
+.dot .v{position:absolute;bottom:17px;left:50%;transform:translateX(-50%);font-family:var(--font-mono);font-size:11.5px;color:var(--ink);font-variant-numeric:tabular-nums;pointer-events:none}
+.dot:hover,.dot:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.axis{border-bottom:0}
+.axis .track{height:24px}
+.axis .track::before{display:none}
+.axis .tk{position:absolute;top:2px;transform:translateX(-50%);font-family:var(--font-mono);font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.readout{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2);min-height:1.5em;margin-top:4px}
+.chart-cap{color:var(--ink-2);max-width:var(--measure);margin-top:14px}
+.limits-list{display:grid;gap:10px;list-style:none;max-width:var(--measure);margin-top:6px}
+.limits-list li{color:var(--ink-2);padding-left:16px;position:relative}
+.limits-list li::before{content:"";position:absolute;left:0;top:.72em;width:6px;height:2px;background:var(--fold)}
+
+/* cursed */
+.cursed-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:start;margin-top:28px;max-width:1120px}
+.tape .paper{height:auto;max-height:none;overflow:hidden;-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}
+.tape figcaption{font-size:14px;color:var(--ink-2);margin-top:10px}
+.facts{display:grid;gap:16px;list-style:none}
+.facts li{display:grid;gap:3px}
+.facts b{font-weight:600}
+.facts span{color:var(--ink-2)}
+.note{margin:28px 0 0;font-family:var(--font-mono);font-size:13px;line-height:1.6;background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:14px 16px;white-space:pre-wrap;word-break:break-word;max-width:var(--measure)}
+.note .t{color:var(--accent)}
+.warn{margin-top:22px;max-width:var(--measure);color:var(--ink-2)}
+.warn b{color:var(--ink)}
+
+/* sandbox */
+.spec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;margin-top:28px;max-width:1120px}
+.spec h3{margin:0 0 12px;font-size:1.05rem;font-family:var(--font-mono);font-weight:600;letter-spacing:0;color:var(--accent)}
+.spec dl{margin:0;display:grid;gap:0}
+.spec dl > div{display:grid;grid-template-columns:6.8rem minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+.spec dt{font-family:var(--font-mono);font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.spec dd{margin:0;color:var(--ink-2);font-size:14.5px}
+
+/* use it */
+.cmds{display:grid;gap:14px;margin-top:22px;max-width:960px}
+.cmd{position:relative;background:var(--paper);border:1px solid var(--rule);border-radius:8px}
+.cmd .c-h{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);padding:8px 14px 0;letter-spacing:.02em}
+.cmd pre{margin:0;padding:6px 88px 12px 14px;font-family:var(--font-mono);font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.copy{position:absolute;top:8px;right:8px;font:500 12px/1 var(--font-mono);background:transparent;border:1px solid var(--rule);color:var(--ink);padding:7px 10px;border-radius:5px;cursor:pointer}
+.copy:hover{border-color:var(--accent);color:var(--accent)}
+.gotchas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:32px;max-width:1120px}
+.gotchas h3{margin:0 0 6px;font-size:1.08rem}
+.gotchas p{color:var(--ink-2);margin:0;font-size:15px}
+
+/* build log */
+.glog{list-style:none;display:grid;gap:0;max-width:820px;margin-top:22px;font-size:15px}
+.glog li{display:grid;grid-template-columns:5.6rem minmax(0,1fr);gap:14px;padding:9px 0;border-bottom:1px solid var(--rule)}
+.glog code{background:none;padding:0;color:var(--accent);font-size:13.5px}
+
+footer{border-top:1px solid var(--rule);padding-block:36px 56px;color:var(--ink-2);font-size:14.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-between}
+footer p{margin:0;max-width:64ch}
+
+/* ---------- responsive ---------- */
+@media (max-width:960px){
+  .hero-grid{grid-template-columns:minmax(0,1fr);gap:36px}
+  .paper{height:480px}
+  .cursed-grid{grid-template-columns:minmax(0,1fr)}
+  .spec{grid-template-columns:minmax(0,1fr);gap:28px}
+  .gotchas{grid-template-columns:minmax(0,1fr);gap:20px}
+  .fmt{grid-template-columns:minmax(0,1fr);gap:24px}
+  .ideas{grid-template-columns:minmax(0,1fr);border-top:0}
+  .idea,.idea:first-child,.idea:last-child{padding:24px 0 0;border-top:2px solid var(--ink)}
+  .idea + .idea{margin-top:30px}
+  .idea + .idea::before{transform:translate(0,-56%);padding-left:0}
+}
+@media (max-width:700px){
+  .four,.stats,.legend{grid-template-columns:minmax(0,1fr)}
+  .rw{grid-template-columns:minmax(0,1fr);row-gap:8px}
+  .rw-h,.rw-cut{display:none}
+  .rw-tag{display:block}
+  .rw-label{margin-top:10px}
+  .rw-tail{padding-left:10px;border-left:2px dashed var(--accent)}
+  .drow{grid-template-columns:minmax(0,1fr);gap:0;padding-top:10px}
+  .axis .dlabel{display:none}
+  .sheet{padding:10px 24px 14px}
+  .sheet::before,.sheet::after{width:20px;background:radial-gradient(circle at 50% 50%,var(--hole) 0 3.5px,transparent 4px) center 0/20px 20px repeat-y}
+  .ln{font-size:12px;gap:8px;padding:0 5px}
+  .glog li{grid-template-columns:minmax(0,1fr);gap:0}
+  .cmd pre{padding-right:14px;padding-top:30px}
+  .vs,.vs tbody,.vs tr,.vs tbody th,.vs td{display:block;width:auto}
+  .vs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .vs tbody tr{border-bottom:1px solid var(--rule);padding:12px 0 6px}
+  .vs tbody tr:first-child{border-top:1.5px solid var(--ink)}
+  .vs tbody th,.vs td{border:0;padding:0 0 8px}
+  .vs td::before{content:attr(data-col);display:block;font-family:var(--font-mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--ink-2);margin-bottom:1px}
+  .vs td.u::before{color:var(--accent)}
+}
+@media (prefers-reduced-motion:reduce){
+  .ln.hit .tx,.ln.ctx .tx{animation:none}
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">a meta model proxy · Rust · 0.1.0</p>
+      <h1>uncursed</h1>
+      <p class="lede">A session's memory is its log as one plain file, and the model reads it with a shell.</p>
+      <p>To a client such as Claude Code, uncursed is one model with an endless context. Behind it, the model server sees a short conversation: a compacted state, then the recent messages as they were. Every message also goes into <code>log.md</code>, and the model gets one tool to read it, a read-only shell called <code>log_shell</code>.</p>
+      <p>It is three ideas put together: <a href="#ideas">you don't need long context, the bitter lesson, and recursive language models</a>.</p>
+
+      <div class="shell" id="shell">
+        <div class="shell-head"><span><b>log_shell</b>(cmd) · an example turn</span><span>cwd /log</span></div>
+        <p class="scenario">Turn #26 of a made-up session. Messages #0 to #20 were folded into the compacted state. The model was told one fact about them: everything above <strong>line <span id="cutno">67</span></strong> of <code>log.md</code> is out of its view. Now the user asks for this morning's codeword.</p>
+        <form class="prompt-row" id="cmdform" autocomplete="off">
+          <label class="ps1" for="cmd">/log $</label>
+          <input id="cmd" name="cmd" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" value='grep -n -i "codeword" log.md' aria-label="Command for log_shell">
+          <button class="run" type="submit">Run</button>
+        </form>
+        <div class="chips" id="chips" aria-label="Example calls"></div>
+        <pre class="out" id="out" aria-live="polite"></pre>
+        <p class="reach" id="reach"><span class="sw" aria-hidden="true"></span><span id="reachtx">Lines that reach the model are marked in log.md.</span></p>
+        <p class="fine">This runs a small shell in your browser over the example log: grep, sed, head, tail, wc, cat, sort, uniq and cut, with pipes. The real tool runs <code>sh -c</code> under bubblewrap, with awk, rg, jq and python3 as well. Its calls never enter the log.</p>
+      </div>
+    </div>
+
+    <div class="printout">
+      <div class="pp-tab"><span><b>log.md</b> · example session</span><span id="ppstat"></span></div>
+      <div class="paper" id="paper"><div class="sheet" id="sheet"></div></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="sec" id="ideas">
+    <div class="wrap">
+      <p class="kicker">where it comes from</p>
+      <h2>Three ideas, put together</h2>
+      <p class="prose sub">Each of these was made on its own. uncursed takes one thing from each and leaves the rest.</p>
+      <div class="ideas">
+        <div class="idea">
+          <p class="src"><a href="https://arxiv.org/abs/2611.05306">arXiv 2611.05306</a> · 2026</p>
+          <h3>You don't need long context</h3>
+          <p class="claim">Read only what the task needs and compact often, and an agent stays about as accurate while its live context stays short. The authors found no task that needs a long context by nature.</p>
+          <p class="here"><b>In uncursed</b>The compacted state. From 48k estimated tokens on, the backend sees the warm block and the recent tail, and nothing longer.</p>
+        </div>
+        <div class="idea">
+          <p class="src"><a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html">Sutton, 2019</a> · <a href="https://hatchery.build/blog/the-bitter-lesson-for-agent-memory">for agent memory, 2026</a></p>
+          <h3>The bitter lesson</h3>
+          <p class="claim">General methods that scale with computation beat built-in human knowledge in the long run. For agent memory: hand-built structure stops paying as the reader gets stronger.</p>
+          <p class="here"><b>In uncursed</b>No index, no digest, no episodes. The raw log and a general tool, and a part comes back only when a number asks for it.</p>
+        </div>
+        <div class="idea">
+          <p class="src"><a href="https://arxiv.org/abs/2512.24601">arXiv 2512.24601</a> · Zhang, Kraska, Khattab</p>
+          <h3>Recursive language models</h3>
+          <p class="claim">Don't put a long prompt in the window. Put it in an environment, as a variable in a Python REPL, and let the model read it with code and call itself on pieces of it.</p>
+          <p class="here"><b>In uncursed</b>The history is <code>log.md</code> in a read-only sandbox, and the model reads it with <code>log_shell</code>, or <code>log_python</code> behind a knob.</p>
+          <p class="left"><b>Left out</b>The recursion: the tool never calls a model. And each call starts fresh, with nothing kept from the last one.</p>
+        </div>
+      </div>
+      <p class="sum"><span>=</span>The window stays short, the raw log keeps everything, and the model reaches back into it with code. Nothing in between organizes the history for it.</p>
+      <p class="prose sub">The RLM paper sets itself against compaction. uncursed keeps both: compaction for the window, code for the way back. The rule behind all three, as the project puts it: facilitate, and let the model organize itself.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="vs">
+    <div class="wrap">
+      <p class="kicker">vs compactmaxxing alone</p>
+      <h2>Compaction, plus the way back</h2>
+      <p class="prose sub">Compactmaxxing folds the old part of a conversation into a compacted state, and the backend gets that state and the recent tail. uncursed does the same, in the same way. The difference is what becomes of a message once it is folded. With compaction alone, it lives on only in the state. In uncursed it also stays in <code>log.md</code> as it was written, and the model can go back for it. The state is a view of the log, not the memory.</p>
+      <div class="tbl vs-wrap">
+        <table class="vs">
+          <thead>
+            <tr><th scope="col"><span class="vh">case</span></th><th scope="col">compaction alone</th><th scope="col" class="u">uncursed</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">A detail the state dropped</th>
+              <td data-col="compaction alone">Gone. The model has what the compactor kept, and nothing else.</td>
+              <td class="u" data-col="uncursed">Still in <code>log.md</code>. The compactor is told so, and the state only has to say that a thing exists.</td>
+            </tr>
+            <tr>
+              <th scope="row">Who decides what matters</th>
+              <td data-col="compaction alone">The compactor, once, when it folds, before anyone knows the next question.</td>
+              <td class="u" data-col="uncursed">The model, in the turn that needs it, with a grep.</td>
+            </tr>
+            <tr>
+              <th scope="row">An exact path, number or quote</th>
+              <td data-col="compaction alone">Whatever survived the summary's wording.</td>
+              <td class="u" data-col="uncursed">The line as it was written.<small>A shell over agent logs found 8 of 8 exact details at 3.8M tokens.</small></td>
+            </tr>
+            <tr>
+              <th scope="row">When compaction falls behind</th>
+              <td data-col="compaction alone">Past the limit, the oldest messages leave the view, and the model has no way to them.</td>
+              <td class="u" data-col="uncursed">They leave the view with a <code>&lt;compaction-gap&gt;</code> note that names their lines in <code>log.md</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row">The next session</th>
+              <td data-col="compaction alone">Starts empty. A state belongs to one session.</td>
+              <td class="u" data-col="uncursed">With <code>--cursed</code>, it reads the same log.<small>A codeword from an earlier session came back in 6 of 6 sessions on Flash-Next and 5 of 7 on Qwen4.</small></td>
+            </tr>
+            <tr>
+              <th scope="row">What it costs</th>
+              <td data-col="compaction alone">Nothing past the compaction jobs.</td>
+              <td class="u" data-col="uncursed">One tool in the request, and tool rounds only when the model looks.<small>Most turns work from the state and the tail. In localmaxxing, 9 of 554 turns after a swap looked back.</small></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="vs-note">In the example at the top, the codeword was said in message #0 and folded long before the question. With compaction alone it is there only if the compactor kept it. In uncursed it is on a line of <code>log.md</code> either way.</p>
+      <p class="vs-note"><b>Not measured yet:</b> every bench arm so far had a way back, so no number says how much the log adds over the state alone. localmaxxing has a way back too, through hand-built views. How uncursed differs from those is under <a href="#replaces">Nothing hand-built</a>.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="how">
+    <div class="wrap">
+      <p class="kicker">src/proxy.rs</p>
+      <h2>One file, one tool</h2>
+      <p class="prose sub">uncursed is a proxy in front of a model server, and a normal Anthropic Messages endpoint for the client. It is four things: the store of messages, a <code>log.md</code> per session, the compacted state, and one tool.</p>
+      <div class="four">
+        <div>
+          <h3>The log is the memory</h3>
+          <p>Every message of a session is appended to its <code>log.md</code> as it arrives: text, thinking, tool calls and results, each under a header that code writes. It only grows, and it keeps every branch. Line numbers are its address.</p>
+        </div>
+        <div>
+          <h3>Recall is the model at a shell</h3>
+          <p><code>log_shell(cmd)</code> runs in the directory that holds the log, read-only. The model greps, reads around a hit and greps again. The proxy runs the calls itself, so the client never sees them.</p>
+        </div>
+        <div>
+          <h3>Compaction writes the state</h3>
+          <p>Behind the session, older messages are folded into a compacted state, 12k tokens at a time. Nothing else is derived from the log: no index, no archive, no digest.</p>
+        </div>
+        <div>
+          <h3>The proxy states facts</h3>
+          <p>The model is told where the log is, what the tool is, and the line of the log above which everything is out of its view. It is not told to look.</p>
+        </div>
+      </div>
+
+      <h3>What the backend sees</h3>
+      <div class="rw" role="img" aria-label="The client sends the whole conversation. The backend gets the system prompt with log_shell added, one warm block in place of messages 0 to k, and the raw tail from message k+1 on, unchanged.">
+        <span></span><span class="rw-h">messages #0 to #k</span><span></span><span class="rw-h">raw tail, verbatim</span>
+
+        <span class="rw-label">Claude Code sends</span>
+        <div class="rw-prefix">
+          <span class="rw-tag">folded</span>
+          <span class="blk sys">sys + tools</span>
+          <span class="blk f">u0 "hi"</span><span class="blk f">a1</span><span class="blk f">u1</span><span class="blk gap">…</span><span class="blk f">a<sub>k</sub></span><span class="blk f">u<sub>k</sub></span>
+        </div>
+        <span class="rw-cut"></span>
+        <div class="rw-tail">
+          <span class="rw-tag">raw tail</span>
+          <span class="blk">a<sub>k+1</sub></span><span class="blk u">u<sub>k+1</sub></span><span class="blk gap">…</span><span class="blk">a<sub>N</sub></span>
+        </div>
+
+        <span class="rw-label">the backend sees</span>
+        <div class="rw-prefix">
+          <span class="blk sys">sys + tools + <b>log_shell</b></span>
+          <span class="blk warm">u: the warm block · compaction note · reminders · original request · compacted state</span>
+        </div>
+        <span class="rw-cut"></span>
+        <div class="rw-tail">
+          <span class="rw-tag">raw tail</span>
+          <span class="blk">a<sub>k+1</sub></span><span class="blk u">u<sub>k+1</sub></span><span class="blk gap">…</span><span class="blk">a<sub>N</sub></span>
+        </div>
+      </div>
+      <ol class="warm-parts">
+        <li><span><code>&lt;context-compaction&gt;</code>, one line: which messages were moved out, that every message is in <code>log.md</code>, what the tool is, and the line of the log above which everything is out of view.</span></li>
+        <li><span>Reminders: the harness's <code>&lt;system-reminder&gt;</code> blocks from the folded part, kept verbatim and deduplicated. They are instructions, so they are not summarized.</span></li>
+        <li><span><code>&lt;original-request&gt;</code>: the first user message, when it is small.</span></li>
+        <li><span><code>&lt;compacted-state&gt;</code>: the task, the user's instructions, verified facts, changes made, dead ends, the plan, and where things stood.</span></li>
+      </ol>
+      <p class="prose sub" style="margin-top:18px">The tail starts at an assistant message, so every <code>tool_result</code> keeps its <code>tool_use</code>. The warm block is frozen at its first use, so the backend's prefix cache keeps hitting between swaps. The client gets the backend's usage numbers, sees a small context, and does not compact on its own.</p>
+
+      <h3>When the request changes</h3>
+      <figure class="scale" style="margin-inline:0">
+        <div class="ticks" aria-hidden="true">
+          <span style="left:0">0</span><span style="left:15%">24k</span><span style="left:30%">48k</span><span style="left:93.75%">150k</span>
+        </div>
+        <div class="bar" role="img" aria-label="A bar from 0 to 160k estimated tokens: raw below 24k, compaction in the background from 24k, the compacted view from 48k, and the emergency trim past 150k.">
+          <span class="seg s-raw" style="flex-grow:15"></span>
+          <span class="seg s-fold" style="flex-grow:15"></span>
+          <span class="seg s-meta" style="flex-grow:63.75"></span>
+          <span class="seg s-trim" style="flex-grow:6.25"></span>
+        </div>
+        <p class="unit">the live context, in estimated tokens (characters ÷ 3.1), with the default config</p>
+        <dl class="legend">
+          <div><span class="sw sw-raw"></span><dt>Below 24k: raw</dt><dd>The request goes to the backend as it came. Every message still goes into the store and <code>log.md</code>.</dd></div>
+          <div><span class="sw sw-fold"></span><dt>From 24k: folding</dt><dd>Compaction starts in the background, on the compactor's backend. The conversation never waits for a job.</dd></div>
+          <div><span class="sw sw-meta"></span><dt>From 48k: the compacted view</dt><dd>Once a state is ready, the backend gets the warm block and the tail, and the request offers <code>log_shell</code>. The state stays until the live context passes 48k again, so the backend's prefix cache keeps hitting. Every threshold is a config key.</dd></div>
+          <div><span class="sw sw-trim"></span><dt>Past 150k: emergency trim</dt><dd>If compaction failed or is far behind, the oldest uncompacted messages leave the view, with a <code>&lt;compaction-gap&gt;</code> note that says where they are in <code>log.md</code>.</dd></div>
+        </dl>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="log">
+    <div class="wrap">
+      <p class="kicker">src/logfile.rs</p>
+      <h2>The format of <code>log.md</code></h2>
+      <p class="prose sub">Plain text, written by code, read by the model's tool and nothing else. The store stays the record, and every log can be written again from it with <code>uncursed rebuild-logs</code>.</p>
+      <div class="fmt">
+<pre><span class="h">## #12 assistant 2026-12-12 09:05</span>
+Looking.
+→ Bash: {"command":"ls"}
+
+<span class="h">## #13 user 2026-12-12 09:05</span>
+← result: a.txt</pre>
+        <ul class="rules">
+          <li>A header is <code>## #&lt;position&gt; &lt;role&gt; &lt;date&gt; &lt;time&gt;</code>, the time the message was stored, in UTC. One empty line stands between two messages.</li>
+          <li>Thinking is written as <code>[thinking] …</code>, a tool call as <code>→ name: {input}</code>, a result as <code>← result: …</code>, an image as <code>[image]</code>.</li>
+          <li>A line break inside a message is written as <code>\n</code>. A line that starts with <code>## #</code> gets a space in front, so <code>grep '^## #'</code> finds the headers and nothing else.</li>
+          <li>After a rewind the positions repeat. A grep also finds text from rewound branches.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="replaces">
+    <div class="wrap">
+      <p class="kicker">DESIGN.md</p>
+      <h2>Nothing hand-built between the model and its history</h2>
+      <p class="prose sub">uncursed was forked from localmaxxing on 2026-12-12 and runs beside it. localmaxxing has hand-built views over a conversation's history. uncursed has none of them.</p>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Hand-built in localmaxxing</th><th>In uncursed</th></tr></thead>
+          <tbody>
+            <tr><td><s>The four verbs of the <code>memory</code> tool</s></td><td class="now">The shell</td></tr>
+            <tr><td><s>The full-text index: trigrams, stemming, hit windows</s></td><td class="now"><code>grep</code></td></tr>
+            <tr><td><s>Episodes, the memory index, topic merges above 40 entries</s></td><td class="now">Nothing. The log holds it</td></tr>
+            <tr><td><s>The digest: facts filed by topic in a second pass</s></td><td class="now">Nothing. The log holds it</td></tr>
+            <tr><td><s>The facts archive: every item an older state held</s></td><td class="now">The log</td></tr>
+            <tr><td><s>The speculative rollout after the state</s></td><td class="now">Nothing</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose sub" style="margin-top:22px">The bet: with a shell over the log, the reader does as well as with the four verbs and the built views. A part comes back only when a number asks for it, and then as a program on the sandbox's path or a file in the directory, never a new verb.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="evidence">
+    <div class="wrap">
+      <p class="kicker">cursed/CONCEPT.md</p>
+      <h2>What the numbers say so far</h2>
+      <p class="prose sub">Experiments of 2026-12-11 and 12 on public benchmark data, then benches of the two proxies and a first live test with Claude Code. Every count is answers judged right.</p>
+      <div class="stats">
+        <div class="stat"><div class="n">125<small>of 147</small></div><p>LongMemEval_S questions over one raw log of 118k tokens. Flash-Next with a shell, and a prompt that does not tell it to look.</p></div>
+        <div class="stat"><div class="n">25<small>vs 26 of 30</small></div><p>The same 30 questions on logs ten times as large, 1.16M tokens. Two runs on the same log differ that much too.</p></div>
+        <div class="stat"><div class="n">8<small>of 8</small></div><p>Exact details found in one agent log of 3.8M tokens, tool output included. Nothing longer has been read.</p></div>
+        <div class="stat"><div class="n">6<small>of 6</small></div><p>New Claude Code sessions under <code>--cursed</code> where Flash-Next named a codeword said in an earlier session, through <code>log_shell</code>. Qwen4 did it in 5 of 7.</p></div>
+      </div>
+
+      <h3>LoCoMo through the two proxies</h3>
+      <p class="prose sub" style="margin:0">148 questions. Each dot is one run. The verbs arm is the build before the tool swap.</p>
+      <div class="dots" id="dots"></div>
+      <p class="readout" id="readout">Hover or focus a dot for its build.</p>
+      <p class="chart-cap">None of these arms can be told apart. The verbs arm's own repeat differs by 10 questions against 3, and Flash-Next against Qwen4 on one build by 15 against 8. On LongMemEval_S's 30, <code>log_shell</code> had 27 and 26 in a plain repeat, Qwen4 with <code>log_shell</code> 29, and the old v5 build 28. Qwen4 needs thinking on: 123 of 147 with it, 106 without.</p>
+
+      <h3>Read them with their limits</h3>
+      <ul class="limits-list">
+        <li>The judge is Qwen4. It is strict and not repeatable: judged three times, 9% of the preference answers and 1% of the others don't get one verdict.</li>
+        <li>Two runs of one setup differ on 21% of their verdicts. An arm counts as better only with a clearly one-sided split.</li>
+        <li>One benchmark family and one synthetic agent log. Questions about the past, one per fresh context, so nearly every answer is looked up.</li>
+        <li>Two models of one maker were used, and no person has read these answers.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" id="cursed">
+    <div class="wrap">
+      <p class="kicker">uncursed --cursed</p>
+      <h2>With <code>--cursed</code>, the tape never ends</h2>
+      <p class="prose sub">The sessions of one API key share one <code>log.md</code>. A new session appends to the same file and has the tool from its first request, so it can find what an earlier session said.</p>
+      <div class="cursed-grid">
+        <figure class="tape" style="margin:0">
+          <div class="pp-tab"><span><b>logs/k3a9…/log.md</b> · one key, three sessions</span></div>
+          <div class="paper"><div class="sheet" id="tape"></div></div>
+          <figcaption>Between #0 and #1 of the second session, one hidden call: <code>grep -n -i "build" log.md</code>. The client never saw it, and it is not in the log.</figcaption>
+        </figure>
+        <ul class="facts">
+          <li><b>The key goes by its name.</b><span>It is the request's <code>x-api-key</code>, or else its bearer token, and it is named <code>k</code> plus the first 32 hex digits of its SHA-1. Its text is never stored, written to a file or journaled.</span></li>
+          <li><b>One file is mounted.</b><span>The sandbox mounts that key's <code>log.md</code> alone, so a session of one key cannot read another key's log.</span></li>
+          <li><b>Each header names its session.</b><span>A fifth part, the conversation. Positions count per session, and sessions of a key append one message at a time.</span></li>
+          <li><b>The last reply is in the log.</b><span>A turn that ends with an answer stores the reply as the client got it, before the client has the end of it.</span></li>
+          <li><b>A key that is not the session's gets nothing.</b><span>Such a request is sent upstream as it came: no tool, no note, nothing stored (<code>key_mismatch</code>).</span></li>
+        </ul>
+      </div>
+      <pre class="note" aria-label="The note at the end of the system prompt"><span class="t">&lt;conversation-log&gt;</span>
+Every message of this conversation and of the other conversations made with the same API key is in log.md, and the `log_shell` tool gives you a shell in the directory that holds it. A header line there ends with the name of its conversation; this one is h9b27e5c0a41f8d33.
+<span class="t">&lt;/conversation-log&gt;</span></pre>
+      <p class="warn">The note goes at the end of the system prompt and is the same in every request of a session, so the prefix cache holds. <b>The key is the only thing that keeps memories apart.</b> Clients with the same placeholder key, such as "dummy" or "EMPTY", share one log, and a short key can be found from its directory name.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="sandbox">
+    <div class="wrap">
+      <p class="kicker">src/sandbox.rs</p>
+      <h2>The sandbox</h2>
+      <p class="prose sub">Every call runs under bubblewrap. The model can read the log and run small tools over it, and nothing else. With <code>tool.kind = "python"</code> the one tool is <code>log_python(code)</code> instead: Python 3 in a fresh process for every call, in the same sandbox with the same limits.</p>
+      <div class="spec">
+        <div>
+          <h3>inside</h3>
+          <dl>
+            <div><dt>/log</dt><dd><code>log.md</code>, read-only. The working directory.</dd></div>
+            <div><dt>/bin</dt><dd>sh, coreutils, grep, sed, awk, rg, jq, python3</dd></div>
+            <div><dt>/tmp</dt><dd>64 MiB, empty at every call</dd></div>
+            <div><dt>env</dt><dd><code>PATH</code>, <code>LANG</code>, <code>RIPGREP_CONFIG_PATH</code></dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>limits</h3>
+          <dl>
+            <div><dt>10 s</dt><dd>a call, then it is killed</dd></div>
+            <div><dt>6,000</dt><dd>characters of output a call, 1,000 a line. The rest is counted and dropped.</dd></div>
+            <div><dt>8 rounds</dt><dd>a turn, then one last round without the tool, so the model must answer</dd></div>
+            <div><dt>2 GiB</dt><dd>of memory, no swap, 300 tasks, in a systemd user scope where one can be made</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>not there</h3>
+          <dl>
+            <div><dt>network</dt><dd>none, and no other file of the host</dd></div>
+            <div><dt>fds</dt><dd>nothing beyond stdin, stdout and stderr (Linux 5.11)</dd></div>
+            <div><dt>keyrings</dt><dd>a session keyring of its own. <code>add_key</code>, <code>request_key</code> and <code>keyctl</code> fail.</dd></div>
+            <div><dt>syscalls</dt><dd>every call of the 32-bit or x32 table fails (seccomp)</dd></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="use">
+    <div class="wrap">
+      <p class="kicker">config.example.toml</p>
+      <h2>Use it</h2>
+      <p class="prose sub">uncursed sits in front of any server that speaks the Anthropic Messages API, such as vLLM, and is a Messages endpoint itself. Compaction jobs go to an OpenAI-style chat endpoint, which can be the same server. Run one instance per model, each with its own port, store and logs.</p>
+
+      <div class="cmds">
+        <div class="cmd"><div class="c-h">get it and build it</div><pre>git clone https://github.com/vibec0re/uncursed && cd uncursed
+nix build --no-write-lock-file -o result
+cp config.example.toml config.toml   # then set the keys below</pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><div class="c-h">config.toml: the keys that matter (config.example.toml has the rest)</div><pre>[listen]
+port = 4300
+
+[upstream]
+url = "http://127.0.0.1:8000"    # the Messages API of your model server
+model = "your-model"             # replaces the model name the client sends
+
+[tool]
+kind = "shell"                   # "python" gives log_python in place of log_shell
+
+[[compactor.backends]]
+name = "local"
+url = "http://127.0.0.1:8000"    # chat completions; can be the same server
+model = "your-model"</pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><div class="c-h">run it, and point Claude Code at it: a log per session</div><pre>./result/bin/uncursed config.toml
+ANTHROPIC_BASE_URL=http://127.0.0.1:4300 claude</pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><div class="c-h">--cursed: one log per API key, and a key of your own names it</div><pre>./result/bin/uncursed --cursed config.toml
+ANTHROPIC_BASE_URL=http://127.0.0.1:4300 ANTHROPIC_AUTH_TOKEN=&lt;your key&gt; claude --settings '{"autoMemoryEnabled":false}'</pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><div class="c-h">see what it does</div><pre>curl -s 127.0.0.1:4300/meta/status | jq
+./result/bin/uncursed try-tool logs/&lt;conv&gt;/log.md 'grep -n "^## #" log.md | tail -3'</pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><div class="c-h">test</div><pre>nix develop --no-write-lock-file -c cargo test</pre><button class="copy" type="button">Copy</button></div>
+      </div>
+
+      <div class="gotchas">
+        <div><h3>Effort for a name it doesn't know</h3><p>For a model name it doesn't know, Claude Code sends effort "high", and some servers refuse that with a 400 (Qwen3.8-Flash-Next's does). Start it with <code>--effort xhigh</code>, medium or low then.</p></div>
+        <div><h3>A key of your own</h3><p>Logged in with claude.ai and no key set, Claude Code sends its login token, which changes at every refresh, so a cursed log would split. Set <code>ANTHROPIC_AUTH_TOKEN</code> or <code>ANTHROPIC_API_KEY</code>.</p></div>
+        <div><h3>Claude Code's own memory</h3><p>Auto memory also carries facts between sessions, without the log. Turn it off with <code>--settings '{"autoMemoryEnabled":false}'</code> to see what the log does alone.</p></div>
+      </div>
+      <p class="prose sub" style="margin-top:26px">Response headers show what happened to a turn: <code>x-meta-mode</code> is <code>raw</code> or <code>meta</code>, and <code>x-meta-job</code> says when a turn started a compaction. Compaction asks for JSON-schema output by default; for a server without it, set <code>compactor.structured_output = false</code>. <code>deploy/</code> has a systemd user unit, one instance per config file. Don't write <code>path:.</code> in the nix commands: nix would copy the whole directory, store and logs included, into the world-readable nix store.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="limits">
+    <div class="wrap">
+      <p class="kicker">README.md</p>
+      <h2>Limits</h2>
+      <ul class="limits-list">
+        <li>The model finds old detail by the words in <code>log.md</code>, not by meaning. While a call runs, the client gets no event.</li>
+        <li>To the model, the tool is one of the client's tools. A model may look for <code>log.md</code> with Claude Code's own Bash or Read, find nothing, and answer that there is no log. Qwen4 did that in 2 of 7 live sessions.</li>
+        <li>Only the Anthropic Messages API gets the meta layer. OpenAI chat completions pass through.</li>
+        <li>If compaction stalls, the live context grows to 150k. Past that, the oldest uncompacted messages leave the view until it catches up. They stay in the log, but nothing summarizes them.</li>
+        <li>States stay per session: no compaction spans the sessions of a key.</li>
+        <li>The store and the logs are never pruned.</li>
+        <li>Not built yet: a token count that shows the client the size of what it sent, and a fast forward for a long context the proxy has never seen.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" id="build">
+    <div class="wrap">
+      <p class="kicker">git log --oneline --reverse</p>
+      <h2>How it was built</h2>
+      <p class="prose sub">One step at a time, each implemented, reviewed from three sides, fixed and then committed.</p>
+      <ol class="glog">
+        <li><code>9e691c1</code><span>Fork of localmaxxing as it stood on 2026-12-12</span></li>
+        <li><code>9b7a1e6</code><span>Step A: uncursed gets its own name, port and store</span></li>
+        <li><code>bb45778</code><span>Step B: every session gets a <code>log.md</code></span></li>
+        <li><code>fa59621</code><span>Step C1: the sandbox that runs the model's tool</span></li>
+        <li><code>87e3c46</code><span>Step C2: the tool in the turn</span></li>
+        <li><code>c797954</code><span>Step D: the hand-built views leave</span></li>
+        <li><code>41d9131</code><span>Step F: a turn's hidden rounds are found by its place</span></li>
+        <li><code>23c7b34</code><span>Deploy: one instance per model name</span></li>
+        <li><code>7addc6f</code><span>Step G: <code>--cursed</code>, the sessions of one API key share one log</span></li>
+        <li><code>4d0e2a1</code><span>README: the router serves the four names</span></li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>uncursed 0.1.0 · forked from localmaxxing on 2026-12-12 · <a href="https://github.com/vibec0re/uncursed">source on GitHub</a></p>
+    <p>Built on: <a href="https://arxiv.org/abs/2611.05306">You don't need long context</a> · <a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html">The bitter lesson</a> and <a href="https://hatchery.build/blog/the-bitter-lesson-for-agent-memory">its version for agent memory</a> · <a href="https://arxiv.org/abs/2512.24601">Recursive language models</a></p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+  var reduce = false;
+  try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+
+  /* ---------------- the example log ---------------- */
+  var MSGS = [
+    [0, 'user', '08:58', ['morning! codeword for today is "bramble". plan: move the nightly bench off gpu2, it takes the stream slots that real sessions need.']],
+    [1, 'assistant', '08:58', ['[thinking] The bench is started by cron on gpu2. Find the entry, then look at the load on gpu1 at night.', '→ Bash: {"command":"ssh gpu2 crontab -l | grep bench"}']],
+    [2, 'user', '08:58', ['← result: 30 2 * * * /srv/bench/run.sh --streams 4']],
+    [3, 'assistant', '08:59', ["It starts at 02:30 and takes all 4 streams of gpu2. Looking at last night's load on gpu1.", '→ Bash: {"command":"ssh gpu1 sort -k2 -n /var/log/load/2026-12-11.txt | tail -1"}']],
+    [4, 'user', '08:59', ['← result: 03:40 2']],
+    [5, 'assistant', '09:00', ['gpu1 never ran more than 2 requests at once last night. The bench fits there.']],
+    [6, 'user', '09:01', ['do it. but never more than 2 streams at night.']],
+    [7, 'assistant', '09:01', ['→ Edit: {"file_path":"/srv/bench/cron","old_string":"gpu2 --streams 4","new_string":"gpu1 --streams 2"}']],
+    [8, 'user', '09:01', ['← result: The file /srv/bench/cron has been updated.']],
+    [9, 'assistant', '09:02', ['Done: the bench runs on gpu1 at 02:30 with --streams 2.']],
+    [10, 'user', '09:14', ['try 3 streams once, just to see if it ends before 06:00']],
+    [11, 'assistant', '09:14', ['→ Bash: {"command":"/srv/bench/run.sh --host gpu1 --streams 3 --dry-run"}']],
+    [12, 'user', '09:15', ['← result: plan: 3 streams × 1.4M tokens = 4.2M\\nKV pool of gpu1: 3.8M\\nerror: does not fit']],
+    [13, 'assistant', '09:15', ['[thinking] Dead end: 3 streams need 4.2M tokens of KV and the pool holds 3.8M. Stay at 2.', '3 streams do not fit: they need 4.2M tokens of KV, and gpu1 has 3.8M. It stays at 2.']],
+    [14, 'user', '09:20', ['ok. next: tell me when the bench is still running at 06:00']],
+    [15, 'assistant', '09:20', ['To the journal, or to a file?']],
+    [16, 'user', '09:21', ['journal. call the unit bench-overrun']],
+    [17, 'assistant', '09:22', ['→ Write: {"file_path":"~/.config/systemd/user/bench-overrun.service","content":"[Unit]\\nDescription=bench still running at 06:00\\n…"}']],
+    [18, 'user', '09:22', ['← result: File created successfully.']],
+    [19, 'assistant', '09:23', ['→ Bash: {"command":"systemctl --user enable --now bench-overrun.timer"}']],
+    [20, 'user', '09:23', ['← result: Created symlink bench-overrun.timer → timers.target.wants']],
+    [21, 'assistant', '09:24', ['bench-overrun writes to the journal when the bench is still running at 06:00. Its timer is on.']],
+    [22, 'user', '10:47', ['other thing: the router log has 502s around 10:30, can you look?']],
+    [23, 'assistant', '10:47', ['→ Bash: {"command":"grep -c status.502 /var/log/router/2026-12-12.jsonl"}']],
+    [24, 'user', '10:47', ['← result: 17']],
+    [25, 'assistant', '10:48', ['17 requests got a 502, all within two seconds at 10:31: gpu2 dropped out briefly, and the router refused what came in meanwhile. Nothing is failing now.']],
+    [26, 'user', '11:40', ['nice. what was the codeword again? and how many streams did we settle on for the night?']]
+  ];
+  var LINES = [], HEAD = {};
+  MSGS.forEach(function (m, idx) {
+    if (idx) LINES.push('');
+    HEAD[m[0]] = LINES.length + 1;
+    LINES.push('## #' + m[0] + ' ' + m[1] + ' 2026-12-12 ' + m[2]);
+    m[3].forEach(function (b) { LINES.push(b); });
+  });
+  var CUT = HEAD[21];
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function renderSheet(host, lines, opts) {
+    opts = opts || {};
+    var els = [];
+    lines.forEach(function (t, i) {
+      var n = i + 1;
+      if (opts.cut && n === opts.cut) {
+        var c = el('div', 'cut');
+        c.setAttribute('role', 'separator');
+        c.appendChild(el('i'));
+        c.appendChild(el('span', null, '↑ out of view · line ' + n + ' · in view ↓'));
+        c.appendChild(el('i'));
+        host.appendChild(c);
+      }
+      var row = el('div', 'ln');
+      if (Math.floor(i / 3) % 2 === 0) row.classList.add('band');
+      if (/^## #/.test(t)) row.classList.add('hd');
+      if (opts.cut && n < opts.cut) row.classList.add('folded');
+      if (opts.marks && opts.marks[n]) row.classList.add(opts.marks[n]);
+      row.appendChild(el('span', 'no', String(n)));
+      var tx = el('span', 'tx');
+      if (opts.me && t.indexOf(opts.me) >= 0) {
+        var k = t.indexOf(opts.me);
+        tx.appendChild(document.createTextNode(t.slice(0, k)));
+        tx.appendChild(el('span', 'me', opts.me));
+        tx.appendChild(document.createTextNode(t.slice(k + opts.me.length)));
+      } else tx.textContent = t;
+      row.appendChild(tx);
+      host.appendChild(row);
+      els.push(row);
+    });
+    return els;
+  }
+
+  var paper = document.getElementById('paper');
+  var LN = renderSheet(document.getElementById('sheet'), LINES, { cut: CUT });
+  document.getElementById('cutno').textContent = CUT;
+  document.getElementById('ppstat').textContent = LINES.length + ' lines · ' + MSGS.length + ' messages';
+
+  /* ---------------- a small sh ---------------- */
+  function ShErr(msg, code) { this.message = msg; this.code = code == null ? 2 : code; }
+  var FILES = { 'log.md': 1, './log.md': 1, '/log/log.md': 1 };
+  var DIRS = { '.': 'log.md', './': 'log.md', '/log': '/log/log.md', '/log/': '/log/log.md' };
+  var ELSEWHERE = { awk: 1, gawk: 1, rg: 1, jq: 1, python3: 1, python: 1 };
+  var NOEXP = "sh: this page's shell does not expand $( ) or backticks";
+  var TMP = {};
+  var enc = new TextEncoder();
+
+  function fileStream() { return LINES.map(function (t, i) { return { t: t, s: i + 1 }; }); }
+  function readPath(p) {
+    if (FILES[p]) return fileStream();
+    if (Object.prototype.hasOwnProperty.call(TMP, p)) return TMP[p].slice();
+    return null;
+  }
+
+  function tokenize(s) {
+    var toks = [], cur = '', has = false, glob = false, i = 0;
+    function push() { if (has) toks.push({ w: cur, glob: glob }); cur = ''; has = false; glob = false; }
+    while (i < s.length) {
+      var c = s[i];
+      if (c === "'") {
+        var j = s.indexOf("'", i + 1);
+        if (j < 0) throw new ShErr('sh: 1: Syntax error: Unterminated quoted string');
+        cur += s.slice(i + 1, j); has = true; i = j + 1; continue;
+      }
+      if (c === '"') {
+        var k = i + 1;
+        while (k < s.length && s[k] !== '"') {
+          if (s[k] === '\\' && k + 1 < s.length && '"\\$`'.indexOf(s[k + 1]) >= 0) { cur += s[k + 1]; k += 2; }
+          else { if (s[k] === '`' || (s[k] === '$' && s[k + 1] === '(')) throw new ShErr(NOEXP); cur += s[k]; k++; }
+        }
+        if (k >= s.length) throw new ShErr('sh: 1: Syntax error: Unterminated quoted string');
+        has = true; i = k + 1; continue;
+      }
+      if (c === '\\') { if (i + 1 < s.length) { cur += s[i + 1]; has = true; } i += 2; continue; }
+      if (c === ' ' || c === '\t' || c === '\n') { push(); i++; continue; }
+      if (c === '|') { push(); if (s[i + 1] === '|') { toks.push({ op: '||' }); i += 2; } else { toks.push({ op: '|' }); i++; } continue; }
+      if (c === '&') { push(); if (s[i + 1] === '&') { toks.push({ op: '&&' }); i += 2; continue; } throw new ShErr("sh: this page's shell does not run commands in the background"); }
+      if (c === ';') { push(); toks.push({ op: ';' }); i++; continue; }
+      if (c === '>' || c === '<') {
+        var fd = c === '>' ? 1 : 0;
+        if (has && !glob && /^[0-9]$/.test(cur)) { fd = +cur; cur = ''; has = false; } else push();
+        var op = c; i++;
+        if (c === '>' && s[i] === '>') { op = '>>'; i++; }
+        if (c === '>' && s[i] === '&') { i++; while (/[0-9]/.test(s[i] || '')) i++; toks.push({ redir: 'dup', fd: fd }); continue; }
+        while (s[i] === ' ') i++;
+        var t = '';
+        while (i < s.length && !/[\s|;&<>]/.test(s[i])) {
+          if (s[i] === "'" || s[i] === '"') { var q = s[i], e = s.indexOf(q, i + 1); if (e < 0) throw new ShErr('sh: 1: Syntax error: Unterminated quoted string'); t += s.slice(i + 1, e); i = e + 1; }
+          else t += s[i++];
+        }
+        if (!t) throw new ShErr('sh: 1: Syntax error: newline unexpected');
+        toks.push({ redir: op, fd: fd, target: t }); continue;
+      }
+      if (c === '`' || (c === '$' && s[i + 1] === '(')) throw new ShErr(NOEXP);
+      if (c === '(' || c === ')') throw new ShErr('sh: 1: Syntax error: "' + c + '" unexpected');
+      if (c === '*' || c === '?') glob = true;
+      cur += c; has = true; i++;
+    }
+    push();
+    return toks;
+  }
+
+  function expandGlob(t) {
+    if (!t.glob) return t.w;
+    var pre = '', w = t.w;
+    var m = /^(\.\/|\/log\/)/.exec(w);
+    if (m) { pre = m[1]; w = w.slice(pre.length); }
+    var re = new RegExp('^' + w.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+    return re.test('log.md') ? pre + 'log.md' : t.w;
+  }
+
+  function parseLine(toks) {
+    var list = [], pipe = [], cmd = { words: [], redirs: [] };
+    function endCmd(op) {
+      if (!cmd.words.length && !cmd.redirs.length) throw new ShErr('sh: 1: Syntax error: "' + op + '" unexpected');
+      pipe.push(cmd); cmd = { words: [], redirs: [] };
+    }
+    toks.forEach(function (t) {
+      if (t.w !== undefined) cmd.words.push(expandGlob(t));
+      else if (t.redir) cmd.redirs.push(t);
+      else if (t.op === '|') endCmd('|');
+      else { endCmd(t.op); list.push({ pipe: pipe, op: t.op }); pipe = []; }
+    });
+    if (cmd.words.length || cmd.redirs.length) pipe.push(cmd);
+    else if (pipe.length) throw new ShErr('sh: 1: Syntax error: end of file unexpected');
+    if (pipe.length) list.push({ pipe: pipe, op: null });
+    return list;
+  }
+
+  function readInputs(name, files, stdin) {
+    if (!files.length) return { lines: stdin, err: [] };
+    var lines = [], err = [];
+    files.forEach(function (f) {
+      if (f === '-') { lines = lines.concat(stdin); return; }
+      var r = readPath(f);
+      if (r) lines = lines.concat(r);
+      else if (DIRS[f] || f === '/tmp' || f === '/tmp/') err.push(name + ': ' + f + ': Is a directory');
+      else err.push(name + ': ' + f + ': No such file or directory');
+    });
+    return { lines: lines, err: err };
+  }
+
+  var POSIX = { alpha: 'a-zA-Z', digit: '0-9', alnum: 'a-zA-Z0-9', upper: 'A-Z', lower: 'a-z', space: '\\s', blank: ' \\t', xdigit: '0-9A-Fa-f', punct: '!-\\/:-@\\[-`{-~', word: '\\w' };
+  function toJs(p, ere) {
+    var out = '';
+    for (var i = 0; i < p.length; i++) {
+      var c = p[i];
+      if (c === '\\' && i + 1 < p.length) {
+        var d = p[++i];
+        if (!ere && '(){}|+?'.indexOf(d) >= 0) out += d;
+        else if (d === '<' || d === '>') out += '\\b';
+        else out += '\\' + d;
+        continue;
+      }
+      if (c === '[') {
+        var j = i + 1, br = '[';
+        if (p[j] === '^') { br += '^'; j++; }
+        if (p[j] === ']') { br += '\\]'; j++; }
+        while (j < p.length && p[j] !== ']') {
+          if (p.substr(j, 2) === '[:') {
+            var e = p.indexOf(':]', j);
+            if (e < 0) throw new ShErr('Unmatched [, [^, [:, [., or [=');
+            var cls = POSIX[p.slice(j + 2, e)];
+            if (cls === undefined) throw new ShErr('Invalid character class name');
+            br += cls; j = e + 2;
+          } else { br += p[j] === '\\' ? '\\\\' : p[j]; j++; }
+        }
+        if (j >= p.length) throw new ShErr('Unmatched [, [^, [:, [., or [=');
+        out += br + ']'; i = j; continue;
+      }
+      if (!ere && '(){}|+?'.indexOf(c) >= 0) { out += '\\' + c; continue; }
+      if (c === '*' && (out === '' || out === '^')) { out += '\\*'; continue; }
+      out += c;
+    }
+    return out;
+  }
+  function mkRe(src, flags, who) {
+    try { return new RegExp(src, flags); } catch (e) { throw new ShErr(who + ': Invalid regular expression'); }
+  }
+
+  function grep(args, stdin) {
+    var o = { n: 0, i: 0, c: 0, v: 0, E: 0, F: 0, o: 0, w: 0, x: 0, l: 0, q: 0, H: 0, h: 0, r: 0, A: 0, B: 0, C: -1, m: -1 };
+    var pats = [], eGiven = false, pos = [];
+    var LONG = { '--ignore-case': 'i', '--line-number': 'n', '--count': 'c', '--invert-match': 'v', '--extended-regexp': 'E', '--fixed-strings': 'F', '--only-matching': 'o', '--word-regexp': 'w', '--line-regexp': 'x', '--files-with-matches': 'l', '--quiet': 'q', '--silent': 'q', '--with-filename': 'H', '--no-filename': 'h', '--recursive': 'r' };
+    for (var k = 0; k < args.length; k++) {
+      var a = args[k];
+      if (a === '--') { pos = pos.concat(args.slice(k + 1)); break; }
+      if (a.slice(0, 2) === '--') {
+        var eq = a.indexOf('='), key = eq < 0 ? a : a.slice(0, eq), val = eq < 0 ? null : a.slice(eq + 1);
+        if (LONG[key]) { o[LONG[key]] = 1; continue; }
+        var NUM = { '--context': 'C', '--after-context': 'A', '--before-context': 'B', '--max-count': 'm' };
+        if (NUM[key]) { if (val == null) val = args[++k]; var nv = parseInt(val, 10); if (isNaN(nv)) throw new ShErr('grep: ' + val + ': invalid context length argument'); o[NUM[key]] = nv; continue; }
+        if (key === '--color' || key === '--colour') continue;
+        throw new ShErr("grep: unrecognized option '" + a + "'");
+      }
+      if (a.length > 1 && a[0] === '-') {
+        for (var j = 1; j < a.length; j++) {
+          var f = a[j];
+          if ('nicvEFowxlqHhrRsP'.indexOf(f) >= 0) { if (f === 'R') o.r = 1; else if (f === 'P') o.E = 1; else if (f !== 's') o[f] = 1; continue; }
+          if ('ABCme'.indexOf(f) >= 0) {
+            var v = a.slice(j + 1); if (v === '') v = args[++k];
+            if (v === undefined) throw new ShErr("grep: option requires an argument -- '" + f + "'");
+            if (f === 'e') { pats.push(v); eGiven = true; }
+            else { var num = parseInt(v, 10); if (isNaN(num)) throw new ShErr('grep: ' + v + ': invalid context length argument'); o[f] = num; }
+            break;
+          }
+          if (/[0-9]/.test(f)) { var dm = /^[0-9]+/.exec(a.slice(j))[0]; o.C = +dm; j += dm.length - 1; continue; }
+          throw new ShErr("grep: invalid option -- '" + f + "'");
+        }
+        continue;
+      }
+      pos.push(a);
+    }
+    if (!eGiven) { if (!pos.length) throw new ShErr('Usage: grep [OPTION]... PATTERNS [FILE]...'); pats.push(pos.shift()); }
+    if (o.C >= 0) { if (!o.A) o.A = o.C; if (!o.B) o.B = o.C; }
+    var srcs = pats.map(function (p) { return o.F ? p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : toJs(p, o.E); });
+    var src = srcs.length > 1 ? srcs.map(function (s) { return '(?:' + s + ')'; }).join('|') : srcs[0];
+    if (o.x) src = '^(?:' + src + ')$';
+    if (o.w) src = '(?<![A-Za-z0-9_])(?:' + src + ')(?![A-Za-z0-9_])';
+    var reT = mkRe(src, o.i ? 'i' : '', 'grep'), reG = mkRe(src, o.i ? 'gi' : 'g', 'grep');
+
+    var files = pos, sources = [], err = [];
+    if (o.r && !files.length) sources.push({ name: 'log.md', lines: fileStream() });
+    else if (!files.length) sources.push({ name: '(standard input)', lines: stdin });
+    files.forEach(function (fl) {
+      var r = readPath(fl);
+      if (r) sources.push({ name: fl, lines: r });
+      else if (DIRS[fl]) { if (o.r) sources.push({ name: fl === '.' ? './log.md' : DIRS[fl] === 'log.md' ? fl + 'log.md' : '/log/log.md', lines: fileStream() }); else err.push('grep: ' + fl + ': Is a directory'); }
+      else err.push('grep: ' + fl + ': No such file or directory');
+    });
+    var showName = o.H || (!o.h && (sources.length > 1 || o.r));
+    var out = [], total = 0;
+    sources.forEach(function (sc) {
+      var L = sc.lines, sel = [], cnt = 0;
+      for (var x = 0; x < L.length; x++) {
+        var hit = reT.test(L[x].t);
+        if (hit !== !!o.v) { if (o.m >= 0 && cnt >= o.m) break; sel[x] = true; cnt++; }
+      }
+      total += cnt;
+      var pre = showName ? sc.name : null;
+      if (o.q) return;
+      if (o.c) { out.push({ t: (pre ? pre + ':' : '') + cnt, s: null }); return; }
+      if (o.l) { if (cnt) out.push({ t: sc.name, s: null }); return; }
+      if (o.o) {
+        if (o.v) return;
+        for (var y = 0; y < L.length; y++) {
+          if (!sel[y]) continue;
+          reG.lastIndex = 0; var mm;
+          while ((mm = reG.exec(L[y].t)) !== null) {
+            if (mm[0] === '') { reG.lastIndex++; continue; }
+            out.push({ t: (pre ? pre + ':' : '') + (o.n ? (y + 1) + ':' : '') + mm[0], s: L[y].s });
+          }
+        }
+        return;
+      }
+      var last = -1;
+      for (var z = 0; z < L.length; z++) {
+        if (!sel[z]) continue;
+        var from = Math.max(0, z - o.B), to = Math.min(L.length - 1, z + o.A);
+        if ((o.A || o.B) && last >= 0 && from > last + 1) out.push({ t: '--', s: null });
+        for (var w = Math.max(from, last + 1); w <= to; w++) {
+          var isSel = !!sel[w], sep = isSel ? ':' : '-';
+          out.push({ t: (pre ? pre + sep : '') + (o.n ? (w + 1) + sep : '') + L[w].t, s: L[w].s, m: isSel });
+        }
+        last = Math.max(last, to);
+      }
+    });
+    return { out: out, err: err, code: err.length && !(o.q && total) ? 2 : (total ? 0 : 1) };
+  }
+
+  function parseSed(script, ere) {
+    var cmds = [], i = 0;
+    function addr() {
+      if (/[0-9]/.test(script[i] || '')) { var j = i; while (/[0-9]/.test(script[j] || '')) j++; var v = +script.slice(i, j); i = j; return { type: 'n', v: v }; }
+      if (script[i] === '$') { i++; return { type: 'last' }; }
+      if (script[i] === '/') {
+        var j2 = i + 1, pat = '';
+        while (j2 < script.length && script[j2] !== '/') { if (script[j2] === '\\' && script[j2 + 1] === '/') { pat += '/'; j2 += 2; } else pat += script[j2++]; }
+        if (j2 >= script.length) throw new ShErr('unterminated address regex', 1);
+        i = j2 + 1; return { type: 're', re: mkRe(toJs(pat, ere), '', 'sed') };
+      }
+      return null;
+    }
+    while (true) {
+      while (i < script.length && /[\s;]/.test(script[i])) i++;
+      if (i >= script.length) break;
+      var a1 = addr(), a2 = null;
+      if (a1 && script[i] === ',') {
+        i++;
+        if (script[i] === '+') { var pj = i + 1; while (/[0-9]/.test(script[pj] || '')) pj++; if (pj === i + 1) throw new ShErr("unexpected `,'", 1); a2 = { type: 'plus', v: +script.slice(i + 1, pj) }; i = pj; }
+        else a2 = addr();
+        if (!a2) throw new ShErr("unexpected `,'", 1);
+      }
+      while (script[i] === ' ') i++;
+      var c = script[i++];
+      if (c === 'p' || c === 'd' || c === 'q' || c === '=') { cmds.push({ a1: a1, a2: a2, c: c }); continue; }
+      if (c === 's') {
+        var d = script[i++];
+        if (!d || d === '\n' || d === '\\') throw new ShErr("unterminated `s' command", 1);
+        var parts = [], cur = '';
+        while (parts.length < 2) {
+          if (i >= script.length) throw new ShErr("unterminated `s' command", 1);
+          var ch = script[i];
+          if (ch === '\\' && script[i + 1] === d) { cur += d === '/' ? '/' : '\\' + d; i += 2; continue; }
+          if (ch === '\\') { cur += ch + (script[i + 1] || ''); i += 2; continue; }
+          if (ch === d) { parts.push(cur); cur = ''; i++; continue; }
+          cur += ch; i++;
+        }
+        var flags = ''; while (i < script.length && /[gpiI0-9]/.test(script[i])) flags += script[i++];
+        var src = toJs(parts[0], ere), ic = /[iI]/.test(flags) ? 'i' : '';
+        var rep = '';
+        for (var r = 0; r < parts[1].length; r++) {
+          var rc = parts[1][r];
+          if (rc === '\\' && r + 1 < parts[1].length) { var nx = parts[1][++r]; rep += /[0-9]/.test(nx) ? '$' + nx : nx === 'n' ? ' ' : nx === '$' ? '$$' : nx; }
+          else if (rc === '&') rep += '$&';
+          else if (rc === '$') rep += '$$';
+          else rep += rc;
+        }
+        cmds.push({ a1: a1, a2: a2, c: 's', re: mkRe(src, (flags.indexOf('g') >= 0 ? 'g' : '') + ic, 'sed'), reT: mkRe(src, ic, 'sed'), rep: rep, p: flags.indexOf('p') >= 0 });
+        continue;
+      }
+      throw new ShErr('unknown command: `' + c + "'", 1);
+    }
+    return cmds;
+  }
+  function addrHit(a, ln, t, isLast) {
+    if (a.type === 'n') return ln === a.v;
+    if (a.type === 'last') return isLast;
+    return a.re.test(t);
+  }
+  function inRange(c, ln, t, isLast) {
+    if (!c.a1) return true;
+    if (!c.a2) return addrHit(c.a1, ln, t, isLast);
+    if (!c.active) {
+      if (!addrHit(c.a1, ln, t, isLast)) return false;
+      if (c.a2.type === 'n') { if (c.a2.v > ln) c.active = true; }
+      else if (c.a2.type === 'plus') { c.end = ln + c.a2.v; if (c.a2.v > 0) c.active = true; }
+      else if (c.a2.type === 'last') { if (!isLast) c.active = true; }
+      else c.active = true;
+      return true;
+    }
+    if (c.a2.type === 'n') { if (ln >= c.a2.v) c.active = false; return true; }
+    if (c.a2.type === 'plus') { if (ln >= c.end) c.active = false; return true; }
+    if (c.a2.type === 're') { if (c.a2.re.test(t)) c.active = false; return true; }
+    return true;
+  }
+  function sed(args, stdin) {
+    var n = false, ere = false, scripts = [], files = [], eUsed = false;
+    for (var k = 0; k < args.length; k++) {
+      var a = args[k];
+      if (a === '--quiet' || a === '--silent') { n = true; continue; }
+      if (/^-[a-zA-Z]*i/.test(a) || a === '--in-place' || a.indexOf('--in-place=') === 0) throw new ShErr("sed: couldn't open temporary file ./sedq4Xk2T: Read-only file system", 4);
+      if (a.length > 1 && a[0] === '-') {
+        for (var j = 1; j < a.length; j++) {
+          var f = a[j];
+          if (f === 'n') n = true;
+          else if (f === 'E' || f === 'r') ere = true;
+          else if (f === 'e') { var v = a.slice(j + 1); if (!v) v = args[++k]; if (v === undefined) throw new ShErr("sed: option requires an argument -- 'e'", 1); scripts.push(v); eUsed = true; break; }
+          else throw new ShErr("sed: invalid option -- '" + f + "'", 1);
+        }
+        continue;
+      }
+      if (!eUsed && !scripts.length) scripts.push(a); else files.push(a);
+    }
+    if (!scripts.length) throw new ShErr('Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...', 1);
+    var cmds;
+    try { cmds = parseSed(scripts.join('\n'), ere); } catch (e) { if (e instanceof ShErr) throw new ShErr('sed: -e expression #1: ' + e.message, 1); throw e; }
+    var inp = readInputs('sed', files, stdin), L = inp.lines, out = [];
+    for (var x = 0; x < L.length; x++) {
+      var ln = x + 1, isLast = x === L.length - 1, ps = L[x].t, del = false, quit = false;
+      for (var q = 0; q < cmds.length; q++) {
+        var c = cmds[q];
+        if (!inRange(c, ln, ps, isLast)) continue;
+        if (c.c === 'p') out.push({ t: ps, s: L[x].s, m: L[x].m });
+        else if (c.c === 'd') { del = true; break; }
+        else if (c.c === 'q') { quit = true; break; }
+        else if (c.c === '=') out.push({ t: String(ln), s: null });
+        else if (c.c === 's') { var made = c.reT.test(ps); c.re.lastIndex = 0; ps = ps.replace(c.re, c.rep); if (made && c.p) out.push({ t: ps, s: L[x].s, m: L[x].m }); }
+      }
+      if (!n && !del) out.push({ t: ps, s: L[x].s, m: L[x].m });
+      if (quit) break;
+    }
+    return { out: out, err: inp.err, code: inp.err.length ? 2 : 0 };
+  }
+
+  function headTail(which) {
+    return function (args, stdin) {
+      var num = 10, fromStart = false, allBut = false, files = [];
+      function setN(v) {
+        if (which === 'tail' && v[0] === '+') { fromStart = true; v = v.slice(1); }
+        else if (which === 'head' && v[0] === '-') { allBut = true; v = v.slice(1); }
+        var p = parseInt(v, 10);
+        if (isNaN(p) || p < 0) throw new ShErr(which + ": invalid number of lines: '" + v + "'", 1);
+        num = p;
+      }
+      for (var k = 0; k < args.length; k++) {
+        var a = args[k];
+        if (a === '-n' || a === '--lines') { var v = args[++k]; if (v === undefined) throw new ShErr(which + ": option requires an argument -- 'n'", 1); setN(v); continue; }
+        if (/^-n./.test(a)) { setN(a.slice(2)); continue; }
+        if (a.indexOf('--lines=') === 0) { setN(a.slice(8)); continue; }
+        if (/^-[0-9]+$/.test(a)) { num = +a.slice(1); continue; }
+        if (a === '-q' || a === '-v') continue;
+        if (a.length > 1 && a[0] === '-') throw new ShErr(which + ": invalid option -- '" + a[1] + "'", 1);
+        files.push(a);
+      }
+      var inp = readInputs(which, files, stdin), L = inp.lines, out;
+      if (which === 'head') out = allBut ? L.slice(0, Math.max(0, L.length - num)) : L.slice(0, num);
+      else out = fromStart ? L.slice(Math.max(0, num - 1)) : (num === 0 ? [] : L.slice(-num));
+      return { out: out, err: inp.err, code: inp.err.length ? 1 : 0 };
+    };
+  }
+
+  function wc(args, stdin) {
+    var fl = {}, files = [], any = false;
+    args.forEach(function (a) {
+      if (a === '--lines') { fl.l = 1; any = true; }
+      else if (a === '--words') { fl.w = 1; any = true; }
+      else if (a === '--bytes' || a === '--chars') { fl.c = 1; any = true; }
+      else if (a.length > 1 && a[0] === '-') a.slice(1).split('').forEach(function (f) { if ('lwcm'.indexOf(f) < 0) throw new ShErr("wc: invalid option -- '" + f + "'", 1); fl[f === 'm' ? 'c' : f] = 1; any = true; });
+      else files.push(a);
+    });
+    if (!any) fl = { l: 1, w: 1, c: 1 };
+    var inp = readInputs('wc', files, stdin), L = inp.lines;
+    var cnt = {
+      l: L.length,
+      w: L.reduce(function (s, x) { var t = x.t.trim(); return s + (t ? t.split(/\s+/).length : 0); }, 0),
+      c: L.reduce(function (s, x) { return s + enc.encode(x.t).length + 1; }, 0)
+    };
+    var vals = ['l', 'w', 'c'].filter(function (k) { return fl[k]; }).map(function (k) { return String(cnt[k]); });
+    var width = vals.length === 1 ? 0 : files.length ? Math.max.apply(null, vals.map(function (v) { return v.length; })) : 7;
+    var line = vals.map(function (v) { return v.padStart(width); }).join(' ') + (files.length ? ' ' + files[0] : '');
+    return { out: inp.err.length && !L.length ? [] : [{ t: line, s: null }], err: inp.err, code: inp.err.length ? 1 : 0 };
+  }
+
+  function cat(args, stdin) {
+    var num = false, files = [];
+    args.forEach(function (a) { if (a === '-n') num = true; else if (a.length > 1 && a[0] === '-') throw new ShErr("cat: invalid option -- '" + a[1] + "'", 1); else files.push(a); });
+    var inp = readInputs('cat', files, stdin);
+    var out = inp.lines.map(function (x, i) { return num ? { t: String(i + 1).padStart(6) + '\t' + x.t, s: x.s, m: x.m } : x; });
+    return { out: out, err: inp.err, code: inp.err.length ? 1 : 0 };
+  }
+
+  function sortCmd(args, stdin) {
+    var o = { n: 0, r: 0, u: 0, f: 0 }, key = 0, tsep = null, files = [];
+    for (var k = 0; k < args.length; k++) {
+      var a = args[k];
+      if (a === '-k') { key = parseInt(args[++k], 10) || 0; continue; }
+      if (/^-k[0-9]/.test(a)) { key = parseInt(a.slice(2), 10) || 0; continue; }
+      if (a === '-t') { tsep = args[++k]; continue; }
+      if (/^-t./.test(a)) { tsep = a.slice(2); continue; }
+      if (a.length > 1 && a[0] === '-') { a.slice(1).split('').forEach(function (f) { if ('nruf'.indexOf(f) < 0) throw new ShErr("sort: invalid option -- '" + f + "'"); o[f] = 1; }); continue; }
+      files.push(a);
+    }
+    var inp = readInputs('sort', files, stdin);
+    function kf(t) { if (!key) return t; var parts = tsep ? t.split(tsep) : t.trim().split(/\s+/); return parts.slice(key - 1).join(tsep || ' '); }
+    var L = inp.lines.slice().sort(function (x, y) {
+      var a = kf(x.t), b = kf(y.t);
+      if (o.f) { a = a.toLowerCase(); b = b.toLowerCase(); }
+      var c = o.n ? ((parseFloat(a) || 0) - (parseFloat(b) || 0)) || (a < b ? -1 : a > b ? 1 : 0) : (a < b ? -1 : a > b ? 1 : 0);
+      return o.r ? -c : c;
+    });
+    if (o.u) L = L.filter(function (x, i) { return i === 0 || kf(x.t) !== kf(L[i - 1].t); });
+    return { out: L, err: inp.err, code: inp.err.length ? 2 : 0 };
+  }
+
+  function uniq(args, stdin) {
+    var o = { c: 0, d: 0, u: 0, i: 0 }, files = [];
+    args.forEach(function (a) { if (a.length > 1 && a[0] === '-') a.slice(1).split('').forEach(function (f) { if ('cdui'.indexOf(f) < 0) throw new ShErr("uniq: invalid option -- '" + f + "'", 1); o[f] = 1; }); else files.push(a); });
+    var inp = readInputs('uniq', files.slice(0, 1), stdin), L = inp.lines, out = [];
+    for (var i = 0; i < L.length;) {
+      var j = i; var norm = function (t) { return o.i ? t.toLowerCase() : t; };
+      while (j + 1 < L.length && norm(L[j + 1].t) === norm(L[i].t)) j++;
+      var n = j - i + 1;
+      if ((!o.d || n > 1) && (!o.u || n === 1)) out.push({ t: o.c ? String(n).padStart(7) + ' ' + L[i].t : L[i].t, s: L[i].s, m: L[i].m });
+      i = j + 1;
+    }
+    return { out: out, err: inp.err, code: inp.err.length ? 1 : 0 };
+  }
+
+  function cut(args, stdin) {
+    var delim = '\t', list = null, mode = null, files = [];
+    for (var k = 0; k < args.length; k++) {
+      var a = args[k];
+      if (a === '-d') { delim = args[++k]; continue; }
+      if (/^-d./.test(a)) { delim = a.slice(2); continue; }
+      if (a === '-f' || a === '-c') { mode = a[1]; list = args[++k]; continue; }
+      if (/^-[fc]./.test(a)) { mode = a[1]; list = a.slice(2); continue; }
+      if (a.length > 1 && a[0] === '-') throw new ShErr("cut: invalid option -- '" + a[1] + "'", 1);
+      files.push(a);
+    }
+    if (!mode || !list) throw new ShErr('cut: you must specify a list of bytes, characters, or fields', 1);
+    var ranges = list.split(',').map(function (r) { var m = /^(\d*)-?(\d*)$/.exec(r); if (!m) throw new ShErr("cut: invalid field value '" + r + "'", 1); var lo = m[1] ? +m[1] : 1, hi = r.indexOf('-') < 0 ? lo : (m[2] ? +m[2] : Infinity); return [lo, hi]; });
+    function want(i) { return ranges.some(function (r) { return i >= r[0] && i <= r[1]; }); }
+    var inp = readInputs('cut', files, stdin);
+    var out = inp.lines.map(function (x) {
+      var t;
+      if (mode === 'c') t = Array.from(x.t).filter(function (ch, i) { return want(i + 1); }).join('');
+      else { if (x.t.indexOf(delim) < 0) t = x.t; else t = x.t.split(delim).filter(function (p, i) { return want(i + 1); }).join(delim); }
+      return { t: t, s: x.s, m: x.m };
+    });
+    return { out: out, err: inp.err, code: inp.err.length ? 1 : 0 };
+  }
+
+  var CMDS = {
+    grep: grep, egrep: function (a, s) { return grep(['-E'].concat(a), s); }, fgrep: function (a, s) { return grep(['-F'].concat(a), s); },
+    sed: sed, head: headTail('head'), tail: headTail('tail'), wc: wc, cat: cat, sort: sortCmd, uniq: uniq, cut: cut,
+    echo: function (a) { var w = a[0] === '-n' ? a.slice(1) : a; return { out: [{ t: w.join(' '), s: null }], err: [], code: 0 }; },
+    pwd: function () { return { out: [{ t: '/log', s: null }], err: [], code: 0 }; },
+    ls: function (a) {
+      var bytes = LINES.reduce(function (s, t) { return s + enc.encode(t).length + 1; }, 0);
+      var long = a.some(function (x) { return /^-[a-zA-Z]*l/.test(x); });
+      return { out: [{ t: long ? '-rw------- 1 1000 100 ' + bytes + ' Dec 12 11:40 log.md' : 'log.md', s: null }], err: [], code: 0 };
+    },
+    cd: function () { return { out: [], err: [], code: 0 }; },
+    true: function () { return { out: [], err: [], code: 0 }; },
+    false: function () { return { out: [], err: [], code: 1 }; }
+  };
+
+  function exec(words, input) {
+    if (!words.length) return { out: [], err: [], code: 0 };
+    var name = words[0].replace(/^\/(usr\/)?bin\//, '');
+    var fn = Object.prototype.hasOwnProperty.call(CMDS, name) ? CMDS[name] : null;
+    if (fn) {
+      try { return fn(words.slice(1), input); }
+      catch (e) { if (e instanceof ShErr) return { out: [], err: [e.message], code: e.code }; throw e; }
+    }
+    if (ELSEWHERE[name]) return { out: [], err: [name + ": on the real tool's path; this page's shell doesn't run it"], code: 127 };
+    return { out: [], err: ['sh: 1: ' + words[0] + ': not found'], code: 127 };
+  }
+
+  function runPipe(pipe) {
+    var out = [], errs = [], code = 0;
+    pipe.forEach(function (cmd, idx) {
+      var input = idx === 0 ? [] : out, r = null, dropOut = false, dropErr = false, sink = null;
+      cmd.redirs.forEach(function (rd) {
+        if (r) return;
+        if (rd.redir === '<') { var f = readPath(rd.target); if (f) input = f; else r = { out: [], err: ['sh: 1: cannot open ' + rd.target + ': No such file'], code: 2 }; }
+        else if (rd.redir === 'dup') { /* 2>&1: shown together here anyway */ }
+        else if (rd.target === '/dev/null') { if (rd.fd === 2) dropErr = true; else dropOut = true; }
+        else if (/^\/tmp\/[^/]+$/.test(rd.target)) { if (rd.fd === 2) dropErr = true; else sink = rd; }
+        else r = { out: [], err: ['sh: 1: cannot create ' + rd.target + ': Read-only file system'], code: 2 };
+      });
+      if (!r) r = exec(cmd.words, input);
+      if (sink) { TMP[sink.target] = (sink.redir === '>>' && TMP[sink.target] ? TMP[sink.target] : []).concat(r.out.map(function (x) { return { t: x.t, s: x.s, m: x.m }; })); out = []; }
+      else out = dropOut ? [] : r.out;
+      if (!dropErr) errs = errs.concat(r.err);
+      code = r.code;
+    });
+    return { out: out, err: errs, code: code };
+  }
+
+  function runLine(line) {
+    TMP = {};
+    var chunks = [], code = 0;
+    try {
+      var list = parseLine(tokenize(line));
+      for (var p = 0; p < list.length; p++) {
+        var prev = p ? list[p - 1].op : null;
+        if (prev === '&&' && code !== 0) continue;
+        if (prev === '||' && code === 0) continue;
+        var r = runPipe(list[p].pipe);
+        r.err.forEach(function (e) { chunks.push({ t: e, s: null, e: true }); });
+        chunks = chunks.concat(r.out);
+        code = r.code;
+      }
+    } catch (e) {
+      if (!(e instanceof ShErr)) throw e;
+      chunks.push({ t: e.message, s: null, e: true }); code = e.code;
+    }
+    return { chunks: chunks, code: code };
+  }
+
+  /* ---------------- the UI ---------------- */
+  var outEl = document.getElementById('out'), reachEl = document.getElementById('reachtx'), cmdEl = document.getElementById('cmd');
+  var hist = [], hpos = 0;
+
+  function show(line) {
+    var r = runLine(line);
+    outEl.textContent = '';
+    var budget = 6000, marks = {}, shown = 0, cutAt = -1;
+    for (var i = 0; i < r.chunks.length; i++) {
+      var c = r.chunks[i], t = c.t;
+      if (t.length > 1000) t = t.slice(0, 1000) + ' […' + (t.length - 1000) + ' more characters on this line]';
+      if (budget - t.length - 1 < 0) { cutAt = i; break; }
+      budget -= t.length + 1;
+      outEl.appendChild(el('span', c.e ? 'e' : null, t + '\n'));
+      shown++;
+      if (c.s) marks[c.s] = (marks[c.s] === 'hit' || c.m !== false) ? 'hit' : 'ctx';
+    }
+    if (cutAt >= 0) {
+      var rest = r.chunks.slice(cutAt).reduce(function (s, c) { return s + c.t.length + 1; }, 0);
+      outEl.appendChild(el('span', 'x', '[…' + rest + ' more characters]\n'));
+    }
+    outEl.appendChild(el('span', 'x', '[exit code: ' + r.code + ']'));
+    outEl.scrollTop = 0;
+
+    LN.forEach(function (row) { row.classList.remove('hit', 'ctx'); row.style.removeProperty('--d'); });
+    void paper.offsetWidth;
+    var nums = Object.keys(marks).map(Number).sort(function (a, b) { return a - b; });
+    var first = null;
+    nums.forEach(function (n, i) {
+      var row = LN[n - 1]; if (!row) return;
+      row.classList.add(marks[n]);
+      row.style.setProperty('--d', Math.min(i, 12) * 35 + 'ms');
+      if (!first) first = row;
+    });
+    if (first) {
+      var top = Math.max(0, first.offsetTop - 64);
+      try { paper.scrollTo({ top: top, behavior: reduce ? 'auto' : 'smooth' }); } catch (e) { paper.scrollTop = top; }
+    }
+    var above = nums.filter(function (n) { return n < CUT; }).length;
+    var msg;
+    if (nums.length) {
+      msg = nums.length + (nums.length === 1 ? ' line' : ' lines') + ' of log.md reached the model';
+      msg += above ? (', ' + (above === nums.length && above > 1 ? 'all' : above) + ' of ' + (nums.length === 1 ? 'it' : 'them') + ' from above the cut.') : '. All of them were in view already.';
+      if (nums.length === 1 && above === 1) msg = '1 line of log.md reached the model, from above the cut.';
+    } else if (shown && r.code === 0) msg = 'The model saw what the command printed, and no line of log.md as it stands.';
+    else if (r.code === 1 && !r.chunks.some(function (c) { return c.e; })) msg = 'Nothing matched. An empty result says so, and the model can try another pattern.';
+    else msg = 'The call failed, and the model sees the error.';
+    reachEl.textContent = msg;
+  }
+
+  var EXAMPLES = [
+    'grep -n -i "codeword" log.md',
+    'grep -n "streams" log.md',
+    'grep -n -B1 "does not fit" log.md',
+    'grep -n "^## #" log.md | tail -3',
+    "sed -n '1,4p' log.md",
+    'grep -c "^## #" log.md'
+  ];
+  var chips = document.getElementById('chips');
+  EXAMPLES.forEach(function (c) {
+    var b = el('button', 'chip', c); b.type = 'button';
+    b.addEventListener('click', function () { cmdEl.value = c; run(); });
+    chips.appendChild(b);
+  });
+  function run() {
+    var v = cmdEl.value.trim();
+    if (!v) return;
+    if (hist[hist.length - 1] !== v) hist.push(v);
+    hpos = hist.length;
+    show(v);
+  }
+  document.getElementById('cmdform').addEventListener('submit', function (e) { e.preventDefault(); run(); });
+  cmdEl.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowUp' && hpos > 0) { hpos--; cmdEl.value = hist[hpos]; e.preventDefault(); }
+    else if (e.key === 'ArrowDown' && hpos < hist.length) { hpos++; cmdEl.value = hist[hpos] || ''; e.preventDefault(); }
+  });
+  hist.push(cmdEl.value); hpos = hist.length;
+  show(cmdEl.value);
+
+  /* ---------------- the cursed tape ---------------- */
+  var ME = 'h9b27e5c0a41f8d33';
+  var TAPE = [
+    '## #0 user 2026-12-13 09:02 h3f1c9a02d7e4b6a1',
+    'from now on builds run on gpu1. gpu2 only serves.',
+    '',
+    '## #1 assistant 2026-12-13 09:02 h3f1c9a02d7e4b6a1',
+    'Noted: builds on gpu1, and gpu2 only serves.',
+    '',
+    '## #0 user 2026-12-13 14:30 ' + ME,
+    'where do the builds run again?',
+    '',
+    '## #1 assistant 2026-12-13 14:31 ' + ME,
+    'On gpu1, since this morning. gpu2 only serves.',
+    '',
+    '## #0 user 2026-12-14 10:05 h52d08e7c1b9a4f60',
+    'is the build box still gpu1?',
+    ''
+  ];
+  renderSheet(document.getElementById('tape'), TAPE, { marks: { 2: 'hit' }, me: ME });
+
+  /* ---------------- LoCoMo dots ---------------- */
+  var ARMS = [
+    { label: 'the verbs, memory tool', sub: 'Flash-Next · build fa59621', base: true, runs: [[129, 'fa59621'], [122, 'fa59621']] },
+    { label: 'log_shell', sub: 'Flash-Next', runs: [[121, '87e3c46'], [124, '87e3c46'], [127, '41d9131']] },
+    { label: 'log_python', sub: 'Flash-Next', runs: [[127, '87e3c46']] },
+    { label: 'log_shell', sub: 'Qwen4 · 5 s a question, not 9', runs: [[120, '41d9131']] }
+  ];
+  var LO = 118, HI = 132, TICKS = [120, 125, 130];
+  function pct(v) { return ((v - LO) / (HI - LO) * 100) + '%'; }
+  var dots = document.getElementById('dots'), readout = document.getElementById('readout');
+  ARMS.forEach(function (a) {
+    var row = el('div', 'drow');
+    var lab = el('div', 'dlabel', a.label); lab.appendChild(el('small', null, a.sub));
+    row.appendChild(lab);
+    var tr = el('div', 'track');
+    TICKS.forEach(function (t) { var g = el('span', 'gl'); g.style.left = pct(t); tr.appendChild(g); });
+    a.runs.forEach(function (r) {
+      var d = el('button', 'dot' + (a.base ? ' base' : '')); d.type = 'button';
+      d.style.left = pct(r[0]);
+      var tip = a.label + ' · ' + a.sub.split(' · ')[0] + ' · ' + r[0] + ' of 148 right · build ' + r[1];
+      d.setAttribute('aria-label', tip);
+      d.appendChild(el('span', 'v', String(r[0])));
+      d.addEventListener('mouseenter', function () { readout.textContent = tip; });
+      d.addEventListener('focus', function () { readout.textContent = tip; });
+      d.addEventListener('click', function () { readout.textContent = tip; });
+      tr.appendChild(d);
+    });
+    row.appendChild(tr);
+    dots.appendChild(row);
+  });
+  var ax = el('div', 'drow axis');
+  ax.appendChild(el('div', 'dlabel', ''));
+  var at = el('div', 'track');
+  TICKS.forEach(function (t) { var s = el('span', 'tk', String(t)); s.style.left = pct(t); at.appendChild(s); });
+  ax.appendChild(at);
+  dots.appendChild(ax);
+  dots.addEventListener('mouseleave', function () { readout.textContent = 'Hover or focus a dot for its build.'; });
+
+  /* ---------------- copy buttons ---------------- */
+  Array.prototype.forEach.call(document.querySelectorAll('.cmd'), function (box) {
+    var btn = box.querySelector('.copy'), pre = box.querySelector('pre');
+    btn.addEventListener('click', function () {
+      var text = pre.textContent;
+      function selectIt() { try { var r = document.createRange(); r.selectNodeContents(pre); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Selected'; } catch (e) {} }
+      try {
+        navigator.clipboard.writeText(text).then(function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1600); }, selectIt);
+      } catch (e) { selectIt(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

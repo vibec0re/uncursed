@@ -1,0 +1,28 @@
+# Qwen4-35B-A3B-Uncursed: Qwen4 with uncursed's memory (the session's log.md and the log_shell tool).
+# thor-router would serve this instance as a meta model of that name; the instance calls the router back as
+# Qwen4-35B-A3B. Run: systemctl --user start uncursed@q4-uncursed (deploy/uncursed@.service).
+[listen]
+host = "127.0.0.1"
+port = 4301
+
+[upstream]
+url = "http://127.0.0.1:4000"
+model = "Qwen4-35B-A3B"
+
+[store]
+path = "/containers/localinfer/.local/state/uncursed/q4-uncursed/uncursed.db"
+
+[log]
+dir = "/containers/localinfer/.local/state/uncursed/q4-uncursed/logs"
+
+# [meta]: the defaults (compaction from 24k estimated tokens, the compacted view from 48k)
+
+[tool]
+kind = "shell"
+
+# the compactor stays on Flash-Next (thor02), as in every bench arm so far
+[[compactor.backends]]
+name = "router"
+url = "http://127.0.0.1:4000"
+model = "Qwen3.8-Flash-Next"
+headers = { "x-router-background" = "1" }

@@ -1,0 +1,10 @@
+target/
+result
+*.db
+*.db-*
+config.toml
+config.toml.bak-*
+bench/data/
+bench/results/
+bench/prepared/
+logs/

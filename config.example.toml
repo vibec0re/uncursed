@@ -1,0 +1,66 @@
+# uncursed config. All sizes are estimated tokens (characters / chars_per_token).
+# Clients point at this instead of thor-router: ANTHROPIC_BASE_URL=http://127.0.0.1:4300
+
+[listen]
+host = "127.0.0.1"
+port = 4300
+
+[upstream]
+url = "http://127.0.0.1:4000"            # thor-router; everything except /v1/messages is passed through unchanged
+# model = "Qwen3.8-Flash-Next"                # replaces the model of everything sent upstream (needed behind a tier "meta" router backend)
+# session_headers = ["x-claude-code-session-id", "x-session-id"]
+# agent_headers = ["x-claude-code-agent-id"]
+# max_body_mb = 256
+
+[store]
+path = "uncursed.db"                     # SQLite with every message, every compacted state and the hidden rounds of the tool (mode 0600)
+
+[log]
+dir = "logs"                             # one directory per session with its log.md, every stored message as text (0700 / 0600)
+
+[meta]
+# enabled = true                         # false: pass everything through unchanged, still record
+start_folding_at = 24000                 # background compaction starts at this raw conversation size
+swap_at = 48000                          # live context above this: swap in the newest compaction
+fold_at = 12000                          # not-yet-compacted part above this: start the next job
+keep_tail = 4000                         # a job leaves at least this much verbatim after its cut
+rebuild_every = 4                        # every 4th job rebuilds the state from raw history (stops compounding loss)
+# state_max = 3500                       # a bigger state is shrunk by the compactor (and forces a rebuild)
+# max_job_input = 64000
+# first_message_verbatim_max = 1500      # a small first message ("hi") is kept verbatim in the warm block
+# reminders_max = 8000                   # verbatim <system-reminder> blocks from the folded part
+# compactor_result_chars = 6000          # tool results are cut to this in compactor input
+# chars_per_token = 3.1
+# retry_after_s = 60
+# max_live = 150000                      # emergency: a view still bigger leaves the oldest uncompacted messages out (they are
+                                         # in log.md); a turn's tool rounds stay under it too
+
+# The model's one tool over the session's log.md: a shell in a sandbox, or Python 3 behind the knob. The proxy runs
+# its calls itself and the client never sees them. The directory with the tool's programs is not a key: it is the
+# environment variable UNCURSED_TOOLS, which the built ./result/bin/uncursed and `nix develop` set.
+[tool]
+kind = "shell"                           # "shell": log_shell(cmd), a command line for sh -c. "python": log_python(code), a script
+# name = "log_shell"                     # the tool's name; not set: log_shell or log_python, by kind. If the client has a
+                                         # tool of that name, "_meta" is appended
+# max_rounds = 8                         # rounds of tool calls within one client turn (then one round without the tool)
+# seconds = 10                           # a call is killed after this
+# out_chars = 6000                       # what a call shows of its output; the rest is counted and dropped
+# line_chars = 1000                      # what a call shows of one line
+
+[compactor]
+# concurrency = 1                        # jobs at a time per backend (2 for the router: one per Thor)
+# timeout_s = 900
+# temperature = 0.6
+# top_p = 0.95
+# max_tokens = 12000                     # reply limit of one compaction call (input ≤ max_job_input + this must fit the backend)
+# thinking = false
+# structured_output = true               # vLLM response_format json_schema
+
+# Recommended: through thor-router as background jobs (placed on the Thor with room, counted while in flight, no pin,
+# no token load; needs a router with x-router-background). With several direct backends instead, a job prefers one
+# whose name differs from the box that served the conversation (x-router-backend).
+[[compactor.backends]]
+name = "router"
+url = "http://127.0.0.1:4000"
+model = "Qwen3.8-Flash-Next"
+headers = { "x-router-background" = "1" }

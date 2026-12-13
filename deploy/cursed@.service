@@ -1,0 +1,24 @@
+# systemd user template: uncursed --cursed, one instance for each model name that thor-router serves with a log per
+# API key (the sessions of a key share one log.md). The template of uncursed@.service with --cursed before the
+# config. The instance name picks the config deploy/<instance>.toml; each instance has its own port, store and logs
+# under /containers/localinfer/.local/state/uncursed/<instance>/ (the configs give those paths). Instances:
+# cursed@flash-cursed on 4302, cursed@q4-cursed on 4303. Install:
+#   mkdir -p -m 0700 /containers/localinfer/.local/state/uncursed/<instance>
+#   cp deploy/cursed@.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#   systemctl --user start cursed@<instance>
+[Unit]
+Description=uncursed --cursed %i (one log of every message per API key and one tool over it, in front of thor-router)
+After=network-online.target thor-router.service
+
+[Service]
+# relative paths in a config would resolve here: the instance's own directory, never the home directory
+WorkingDirectory=/containers/localinfer/.local/state/uncursed/%i
+ExecStart=/containers/localinfer/uncursed/result/bin/uncursed --cursed /containers/localinfer/uncursed/deploy/%i.toml
+Restart=always
+RestartSec=2
+# SIGTERM: stop accepting, let running turns (and the rounds of the model's tool in them) finish, up to UNCURSED_DRAIN_SECS (600)
+KillSignal=SIGTERM
+TimeoutStopSec=630
+
+[Install]
+WantedBy=default.target
