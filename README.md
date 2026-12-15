@@ -225,7 +225,6 @@ curl -s 127.0.0.1:4300/meta/conv/<conv> | jq -r .current.warm   # the warm block
 | `meta.state_max` | 3500 | a bigger state is shrunk by the compactor right after its job (what it drops stays in the log); still over 1.5×: oldest items go |
 | `meta.max_live` | 150000 | emergency: a view still bigger (compaction failed or far behind) leaves the oldest uncompacted messages out, with a `<compaction-gap>` note that says where they are in `log.md`. Also the budget of a turn's tool rounds |
 | `meta.max_job_input` | 64000 | raw input cap per job |
-| `meta.first_message_verbatim_max` | 1500 | a small first message is kept verbatim |
 | `meta.reminders_max` | 8000 | verbatim `<system-reminder>`s from the folded part |
 | `meta.compactor_result_chars` | 6000 | tool results are cut to this many characters in compactor input |
 | `meta.chars_per_token` / `retry_after_s` | 3.1 / 60 | the token estimate; the wait after a failed job |

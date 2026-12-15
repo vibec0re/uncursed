@@ -71,9 +71,12 @@ The one user message that stands for messages #0 to #k is the warm block. It has
   made again there.
 - **Reminders**: harness `<system-reminder>` blocks of the first user message and inline `system` messages of the
   folded part, lifted out by code, kept verbatim and deduplicated. They are instructions, not something to summarize.
-- **`<original-request>`**: the first user message without its reminders, when it is small.
 - **`<compacted-state>`**: task, the user's instructions, verified facts, changes made, dead ends, plan, where things
   stood. Nothing follows it.
+
+The user's own words of the first message are not repeated here (localmaxxing kept them when short, as
+`<original-request>`; removed on 2026-12-14). Like every message they are in `log.md`, and the compactor reads them
+with the rest. Often they are just a greeting.
 
 The raw tail starts at an assistant message, so every `tool_result` keeps its `tool_use` and roles alternate. The
 client gets the backend's usage numbers, so it sees a small context and does not compact on its own.
@@ -184,6 +187,10 @@ thor-router as background jobs, they land on the Thor with room. The conversatio
   rounds, or once the hidden rounds and the request together pass `meta.max_live`, the results go back with one
   sentence that says the tool is gone, and the next request goes out without it. A call after that is refused, and
   the turn ends.
+- **A turn without an answer**: when a turn would end with no text and no client tool call for the client, the proxy
+  writes one line of its own, and the line says what ended the turn: the lookups ran out (with the rounds or the
+  token limit), or the model ended its reply without writing an answer. Until 2026-12-14 the first line was shown
+  for both. Qwen4 had ended 4 of 1,282 replies of one session with only its thinking, after no lookup.
 - **A turn that ends early**: when a streaming client leaves, the running calls are killed and no further request
   goes to the backend. A call in a reply that did not stop for its tool calls is not run and gets a result that says
   so. When a round after the first fails, a client that does not stream gets HTTP 502, and a streaming client an

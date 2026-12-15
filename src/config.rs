@@ -109,9 +109,7 @@ pub struct Meta {
     pub state_max: usize,
     /// Raw input of one job is capped at this.
     pub max_job_input: usize,
-    /// The first user message (without its reminders) is kept verbatim in the warm block when it is this small.
-    pub first_message_verbatim_max: usize,
-    /// Verbatim reminders (first message, inline system messages) are capped at this.
+    /// Verbatim reminders (of the first message, and inline system messages) are capped at this.
     pub reminders_max: usize,
     /// Tool results are cut to this many characters in compactor input (head + tail).
     pub compactor_result_chars: usize,
@@ -139,7 +137,6 @@ impl Default for Meta {
             rebuild_every: 4,
             state_max: 3_500,
             max_job_input: 64_000,
-            first_message_verbatim_max: 1_500,
             reminders_max: 8_000,
             compactor_result_chars: 6_000,
             chars_per_token: 3.1,

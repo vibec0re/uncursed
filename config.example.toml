@@ -27,7 +27,6 @@ keep_tail = 4000                         # a job leaves at least this much verba
 rebuild_every = 4                        # every 4th job rebuilds the state from raw history (stops compounding loss)
 # state_max = 3500                       # a bigger state is shrunk by the compactor (and forces a rebuild)
 # max_job_input = 64000
-# first_message_verbatim_max = 1500      # a small first message ("hi") is kept verbatim in the warm block
 # reminders_max = 8000                   # verbatim <system-reminder> blocks from the folded part
 # compactor_result_chars = 6000          # tool results are cut to this in compactor input
 # chars_per_token = 3.1

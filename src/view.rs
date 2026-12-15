@@ -13,15 +13,14 @@ pub struct Verbatim {
     /// `<system-reminder>` blocks of the first user message and the text of inline `role: system` messages,
     /// deduplicated, in order of first appearance.
     pub reminders: Vec<String>,
-    /// The first user message without its reminders, when it is small (often just "hi").
-    pub first_text: Option<String>,
     /// Reminders that did not fit `reminders_max`.
     pub dropped: usize,
 }
 
+/// The user's own words of the first message are not lifted out: they are in log.md like every other message, and the
+/// compactor reads them with the rest (often they are just "hi").
 pub fn extract_verbatim(msgs: &[Value], cut: usize, cfg: &Meta) -> Verbatim {
     let mut found: Vec<String> = Vec::new();
-    let mut first_parts = Vec::new();
     if let Some(first) = msgs.first().filter(|m| canon::role(m) == "user") {
         for b in canon::blocks(first) {
             if b.get("type").and_then(Value::as_str) != Some("text") {
@@ -30,8 +29,6 @@ pub fn extract_verbatim(msgs: &[Value], cut: usize, cfg: &Meta) -> Verbatim {
             let t = b.get("text").and_then(Value::as_str).unwrap_or("");
             if canon::is_reminder(t) {
                 found.push(t.trim().to_string());
-            } else if !t.trim().is_empty() {
-                first_parts.push(t.trim().to_string());
             }
         }
     }
@@ -58,10 +55,6 @@ pub fn extract_verbatim(msgs: &[Value], cut: usize, cfg: &Meta) -> Verbatim {
         }
         used += t;
         out.reminders.push(r);
-    }
-    let first = first_parts.join("\n\n");
-    if !first.is_empty() && canon::tokens(first.len(), cfg.chars_per_token) <= cfg.first_message_verbatim_max {
-        out.first_text = Some(first);
     }
     out
 }
@@ -99,9 +92,6 @@ mention this mechanism unless asked.\n</context-compaction>\n\n",
     for r in &v.reminders {
         s.push_str(r);
         s.push_str("\n\n");
-    }
-    if let Some(f) = &v.first_text {
-        s.push_str(&format!("<original-request>\n{f}\n</original-request>\n\n"));
     }
     s.push_str(&format!("<compacted-state>\n{}\n</compacted-state>", state_md.trim()));
     s
@@ -311,27 +301,29 @@ mod tests {
         json!({"type": "tool_result", "tool_use_id": id, "content": "ok"})
     }
 
+    /// The reminders of the first message and the inline system messages are lifted out, once each. The user's own
+    /// words of the first message are not: they are in the log like every other message.
     #[test]
-    fn reminders_and_small_first_message() {
+    fn reminders_of_the_first_message_and_system_messages() {
         let msgs = vec![
             json!({"role": "user", "content": [
                 {"type": "text", "text": "<system-reminder>\nCLAUDE.md says hi\n</system-reminder>"},
-                {"type": "text", "text": "hi"}]}),
+                {"type": "text", "text": "hej choom"}]}),
             json!({"role": "system", "content": "Concise output style is active."}),
             json!({"role": "assistant", "content": "hej"}),
             json!({"role": "system", "content": [{"type": "text", "text": "Concise output style is active."}]}),
             json!({"role": "user", "content": "go"}),
         ];
         let v = extract_verbatim(&msgs, 4, &Meta::default());
-        assert_eq!(v.reminders.len(), 2);
-        assert!(v.reminders[1].starts_with("<system-reminder>\nConcise"));
-        assert_eq!(v.first_text.as_deref(), Some("hi"));
-    }
-
-    #[test]
-    fn big_first_message_is_not_verbatim() {
-        let msgs = vec![json!({"role": "user", "content": "x".repeat(20_000)})];
-        assert_eq!(extract_verbatim(&msgs, 0, &Meta::default()).first_text, None);
+        assert_eq!(
+            v.reminders,
+            vec![
+                "<system-reminder>\nCLAUDE.md says hi\n</system-reminder>".to_string(),
+                "<system-reminder>\nConcise output style is active.\n</system-reminder>".to_string()
+            ]
+        );
+        let warm = render_warm(4, "log_shell", ToolKind::Shell, None, &v, "STATE");
+        assert!(!warm.contains("hej choom"), "{warm}");
     }
 
     #[test]
@@ -474,13 +466,13 @@ mod tests {
         let warm = render_warm(2, "log_python", ToolKind::Python, None, &none, "STATE");
         assert_eq!(warm, format!("{}\n\n<compacted-state>\nSTATE\n</compacted-state>", first_block(1, 2, "`log_python` tool runs Python code", "")));
 
-        // the blocks after it, in their order: reminders, the first request, the state. Nothing follows the state
-        let v = Verbatim { reminders: vec!["<system-reminder>\none\n</system-reminder>".into(), "<system-reminder>\ntwo\n</system-reminder>".into()], first_text: Some("hi".into()), dropped: 0 };
+        // the blocks after it, in their order: reminders, the state. Nothing follows the state
+        let v = Verbatim { reminders: vec!["<system-reminder>\none\n</system-reminder>".into(), "<system-reminder>\ntwo\n</system-reminder>".into()], dropped: 0 };
         let warm = render_warm(40, "log_shell", ToolKind::Shell, None, &v, "STATE");
         assert_eq!(
             warm,
             format!(
-                "{}\n\n<system-reminder>\none\n</system-reminder>\n\n<system-reminder>\ntwo\n</system-reminder>\n\n<original-request>\nhi\n</original-request>\n\n<compacted-state>\nSTATE\n</compacted-state>",
+                "{}\n\n<system-reminder>\none\n</system-reminder>\n\n<system-reminder>\ntwo\n</system-reminder>\n\n<compacted-state>\nSTATE\n</compacted-state>",
                 first_block(39, 40, "`log_shell` tool gives you a shell", "")
             )
         );
@@ -504,11 +496,11 @@ mod tests {
         }
     }
 
-    /// A small warm block, whole and written out without a helper: the first block, one reminder, the first
-    /// request and the state, in that order, and nothing after the state.
+    /// A small warm block, whole and written out without a helper: the first block, one reminder and the state, in
+    /// that order, and nothing after the state.
     #[test]
     fn the_whole_warm_block() {
-        let v = Verbatim { reminders: vec!["<system-reminder>\nCLAUDE.md: always say hej\n</system-reminder>".into()], first_text: Some("hi".into()), dropped: 0 };
+        let v = Verbatim { reminders: vec!["<system-reminder>\nCLAUDE.md: always say hej\n</system-reminder>".into()], dropped: 0 };
         let state = crate::compactor::State { task: "fix the pool".into(), facts: vec!["the bug is in src/pool.rs".into()], plan: vec!["run the tests".into()], now: "editing".into(), ..Default::default() };
         assert_eq!(
             render_warm(12, "log_shell", ToolKind::Shell, Some(57), &v, &state.render_md()),
@@ -519,10 +511,6 @@ This conversation is longer than what you see. Messages #0–#11 were moved out 
 <system-reminder>\n\
 CLAUDE.md: always say hej\n\
 </system-reminder>\n\
-\n\
-<original-request>\n\
-hi\n\
-</original-request>\n\
 \n\
 <compacted-state>\n\
 ## Task\n\

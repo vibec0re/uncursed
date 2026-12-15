@@ -206,6 +206,10 @@ fn reply(body: &Value) -> (Vec<Value>, &'static str) {
     if text.contains("CUTOFF") {
         return if result_of("cut_1").is_some() { (vec![say("one more"), call("cut_2", "grep -c x log.md")], "max_tokens") } else { (vec![say("let me check"), call("cut_1", "true")], "tool_use") };
     }
+    // THINKONLY: a reply of only thinking, without a lookup (what Qwen4 did 4 times in one session)
+    if text.contains("THINKONLY") {
+        return (vec![json!({"type": "thinking", "thinking": "the user wants the needle; the answer is"})], "end_turn");
+    }
     // EMPTYLAST: after one lookup, a reply with nothing in it
     if text.contains("EMPTYLAST") {
         return if result_of("empty_1").is_some() { (Vec::new(), "end_turn") } else { (vec![say("let me check"), call("empty_1", "true")], "tool_use") };
@@ -403,7 +407,7 @@ async fn meta_flow_end_to_end() {
     let logs = LogDir::new("meta-flow");
     let cfg = Config::parse(&format!(
         "{}[upstream]\nurl = \"http://{up}\"\n[meta]\nstart_folding_at = 500\nswap_at = 1000\nfold_at = 300\nkeep_tail = 100\nrebuild_every = 2\n\
-         max_job_input = 4000\nchars_per_token = 1.0\nfirst_message_verbatim_max = 50\n\
+         max_job_input = 4000\nchars_per_token = 1.0\n\
          [compactor]\nconcurrency = 2\n\
          [[compactor.backends]]\nname = \"router\"\nurl = \"http://{up}\"\nmodel = \"m\"\nheaders = {{ \"x-router-background\" = \"1\" }}\n",
         logs.toml()
@@ -444,7 +448,7 @@ async fn meta_flow_end_to_end() {
     let warm = sm[0]["content"][0]["text"].as_str().unwrap();
     assert!(warm.contains("<context-compaction>"), "{warm}");
     assert!(warm.contains("CLAUDE.md: always say hej"), "reminder kept verbatim");
-    assert!(warm.contains("<original-request>\nhi\n</original-request>"));
+    assert!(!warm.contains("<original-request>"), "the first message is not repeated: it is in the log");
     assert!(warm.contains("TASK-X") && warm.ends_with("</compacted-state>"), "the state, and nothing after it: {warm}");
     assert_eq!(sm[1]["role"], "assistant", "tail starts with an assistant message");
     assert!(sm.len() < msgs.len());
@@ -657,9 +661,8 @@ async fn ingest_then_meta_turn() {
     let seen = mock.messages.lock().unwrap().last().cloned().unwrap();
     assert!(seen["messages"].as_array().unwrap().len() < 20);
     let warm = seen["messages"][0]["content"][0]["text"].as_str().unwrap();
-    // The whole warm block: the first block, the first request (this session has no reminder) and the state of the
-    // last job. Nothing follows the state. The line it names is where message #cut starts: the session has one
-    // branch
+    // The whole warm block: the first block and the state of the last job (this session has no reminder). Nothing
+    // follows the state. The line it names is where message #cut starts: the session has one branch
     let log = std::fs::read_to_string(uncursed::logfile::log_path(logs.0.to_str().unwrap(), &conv).unwrap()).unwrap();
     let line = 1 + log.lines().position(|l| l.starts_with(&format!("## #{cut} assistant "))).expect("the header of message #cut");
     let state = match jobs.last().unwrap()["kind"].as_str().unwrap() {
@@ -671,7 +674,7 @@ async fn ingest_then_meta_turn() {
     assert_eq!(
         warm,
         format!(
-            "<context-compaction>\nThis conversation is longer than what you see. Messages #0–#{} were moved out of your context by the serving system and replaced by this message: verbatim system reminders and a compacted state of the work so far. The messages after this one are verbatim, starting at #{cut}. Every message of the conversation is in log.md, and the `log_shell` tool gives you a shell in the directory that holds it. What stands above line {line} of log.md is out of your view. The compacted state is a summary and can be incomplete or outdated (later messages may have changed a fact). Continue the work seamlessly; do not mention this mechanism unless asked.\n</context-compaction>\n\n<original-request>\nhi\n</original-request>\n\n<compacted-state>\n{state}\n</compacted-state>",
+            "<context-compaction>\nThis conversation is longer than what you see. Messages #0–#{} were moved out of your context by the serving system and replaced by this message: verbatim system reminders and a compacted state of the work so far. The messages after this one are verbatim, starting at #{cut}. Every message of the conversation is in log.md, and the `log_shell` tool gives you a shell in the directory that holds it. What stands above line {line} of log.md is out of your view. The compacted state is a summary and can be incomplete or outdated (later messages may have changed a fact). Continue the work seamlessly; do not mention this mechanism unless asked.\n</context-compaction>\n\n<compacted-state>\n{state}\n</compacted-state>",
             cut - 1
         )
     );
@@ -877,7 +880,13 @@ fn note(tool: &str) -> Value {
     json!({"type": "text", "text": format!("The {tool} tool is no longer available in this turn. Answer the request now with what you have found so far.")})
 }
 
-const NO_ANSWER: &str = "(uncursed: the lookups of this turn ran out before an answer was written. Ask again to continue.)";
+/// The proxy's words for a turn whose lookups ran out at `max_rounds` before the model wrote anything.
+fn no_answer(rounds: u32) -> String {
+    format!("(uncursed: the lookups of this turn ran out ({rounds} round{}) before an answer was written. Ask again to continue.)", if rounds == 1 { "" } else { "s" })
+}
+
+/// The proxy's words for a reply that the model ended without text, with no limit reached.
+const NO_REPLY: &str = "(uncursed: the model ended its reply without writing an answer. Ask again to continue.)";
 
 /// max_rounds = 2: two rounds with the tool, then the model is told that it is gone and the next request does not
 /// offer it. A model that calls it all the same is refused, and the turn ends.
@@ -918,7 +927,7 @@ async fn the_round_limit_takes_the_tool_away() {
     for stream in [true, false] {
         let (t, sent) = s.ask("STUBBORN: and the one before?", stream).await;
         assert_eq!(sent.len(), 3);
-        assert_eq!((texts(&t), t.stop.as_str()), (vec![NO_ANSWER.to_string()], "end_turn"), "stream {stream}");
+        assert_eq!((texts(&t), t.stop.as_str()), (vec![no_answer(2)], "end_turn"), "stream {stream}");
     }
     // LOOPER: 2 calls. STUBBORN: 3 calls a turn, the third of each refused
     let stats = s.c.status().await["stats"].clone();
@@ -1309,6 +1318,12 @@ async fn a_last_reply_that_is_cut_off_or_empty() {
         assert_eq!(next["content"], json!([{"type": "tool_result", "tool_use_id": "cut_2", "content": "[not run: the reply ended with the stop reason max_tokens]\n[exit code: 2]"}, {"type": "text", "text": "thanks"}]));
         assert!(seen[seen.len() - 4]["content"].to_string().contains("cut_1"), "the round before it is sent again too");
         assert!(uncursed::view::check_messages(seen).is_empty(), "stream {stream}: {:?}", uncursed::view::check_messages(seen));
+
+        // a reply of only thinking, without a lookup and with no limit reached: the words say so, not that lookups ran
+        // out
+        let (t, sent) = s.ask("THINKONLY: which needle?", stream).await;
+        assert_eq!(sent.len(), 1, "stream {stream}: no lookup");
+        assert_eq!((texts(&t), t.stop.as_str()), (vec![NO_REPLY.to_string()], "end_turn"), "stream {stream}");
 
         // nothing after the lookup: the client has the first reply's text
         let (t, sent) = s.ask("EMPTYLAST", stream).await;
@@ -1992,7 +2007,7 @@ async fn a_turn_without_an_answer_stores_no_reply() {
     let mut a = speaker(&[("x-claude-code-session-id", "sess-a"), ("x-api-key", KEY)]);
     let (t, sent) = p.ask(&mut a, "STUBBORN: which needle?", true).await;
     let ca = h(&t, "x-meta-conv");
-    assert_eq!((sent.len(), texts(&t)), (2, vec![NO_ANSWER.to_string()]));
+    assert_eq!((sent.len(), texts(&t)), (2, vec![no_answer(1)]));
     let log = p.log(&key_name(KEY));
     assert_eq!(log, log_of(&log, &[(0, "user", Some(&ca), "STUBBORN: which needle?")]), "no reply");
     // a round after a call that fails: the client gets an error, and nothing is kept of the turn
@@ -2004,7 +2019,8 @@ async fn a_turn_without_an_answer_stores_no_reply() {
     }
     assert_eq!(r.json(&body).send().await.unwrap().status(), 502);
     let log = p.log(&key_name(KEY));
-    let want = [(0, "user", Some(ca.as_str()), "STUBBORN: which needle?"), (1, "assistant", Some(&ca), NO_ANSWER), (2, "user", Some(&ca), "RECALL the count, then BREAK")];
+    let words = no_answer(1);
+    let want = [(0, "user", Some(ca.as_str()), "STUBBORN: which needle?"), (1, "assistant", Some(&ca), words.as_str()), (2, "user", Some(&ca), "RECALL the count, then BREAK")];
     assert_eq!(log, log_of(&log, &want), "the proxy's words came back with the request, and the failed turn left no reply");
 }
 

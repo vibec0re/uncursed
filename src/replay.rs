@@ -105,7 +105,7 @@ fn simulate(cfg: &Meta, tool: &Value, reqs: &[(String, Value)], lag: usize, stat
             in_use = Some(id);
             if let Some(s) = ready.iter_mut().find(|s| s.id == id) {
                 let v = view::extract_verbatim(msgs, s.cut, cfg);
-                let verbatim: usize = v.reminders.iter().map(|r| r.len()).sum::<usize>() + v.first_text.as_ref().map_or(0, String::len);
+                let verbatim: usize = v.reminders.iter().map(|r| r.len()).sum::<usize>();
                 let warm = *s.warm_tokens.get_or_insert(crate::canon::tokens(verbatim, cfg.chars_per_token) + state_tokens + 300);
                 let body2 = view::build_body(body, s.cut, "WARM", tool, &|_, _| None);
                 live = crate::canon::tokens(crate::canon::system_tools_chars(&body2), cfg.chars_per_token) + warm + c.span(s.cut, c.n());

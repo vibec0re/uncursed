@@ -476,7 +476,7 @@ footer p{margin:0;max-width:64ch}
         <span class="rw-label">the backend sees</span>
         <div class="rw-prefix">
           <span class="blk sys">sys + tools + <b>log_shell</b></span>
-          <span class="blk warm">u: the warm block · compaction note · reminders · original request · compacted state</span>
+          <span class="blk warm">u: the warm block · compaction note · reminders · compacted state</span>
         </div>
         <span class="rw-cut"></span>
         <div class="rw-tail">
@@ -487,10 +487,9 @@ footer p{margin:0;max-width:64ch}
       <ol class="warm-parts">
         <li><span><code>&lt;context-compaction&gt;</code>, one line: which messages were moved out, that every message is in <code>log.md</code>, what the tool is, and the line of the log above which everything is out of view.</span></li>
         <li><span>Reminders: the harness's <code>&lt;system-reminder&gt;</code> blocks from the folded part, kept verbatim and deduplicated. They are instructions, so they are not summarized.</span></li>
-        <li><span><code>&lt;original-request&gt;</code>: the first user message, when it is small.</span></li>
         <li><span><code>&lt;compacted-state&gt;</code>: the task, the user's instructions, verified facts, changes made, dead ends, the plan, and where things stood.</span></li>
       </ol>
-      <p class="prose sub" style="margin-top:18px">The tail starts at an assistant message, so every <code>tool_result</code> keeps its <code>tool_use</code>. The warm block is frozen at its first use, so the backend's prefix cache keeps hitting between swaps. The client gets the backend's usage numbers, sees a small context, and does not compact on its own.</p>
+      <p class="prose sub" style="margin-top:18px">The first user message gets no place of its own: in a coding session it is often just a greeting. It is folded with the rest, and like every message it stays in <code>log.md</code>. The tail starts at an assistant message, so every <code>tool_result</code> keeps its <code>tool_use</code>. The warm block is frozen at its first use, so the backend's prefix cache keeps hitting between swaps. The client gets the backend's usage numbers, sees a small context, and does not compact on its own.</p>
 
       <h3>When the request changes</h3>
       <figure class="scale" style="margin-inline:0">
@@ -632,7 +631,7 @@ Every message of this conversation and of the other conversations made with the 
           <dl>
             <div><dt>10 s</dt><dd>a call, then it is killed</dd></div>
             <div><dt>6,000</dt><dd>characters of output a call, 1,000 a line. The rest is counted and dropped.</dd></div>
-            <div><dt>8 rounds</dt><dd>a turn, then one last round without the tool, so the model must answer</dd></div>
+            <div><dt>8 rounds</dt><dd>a turn, then one last round without the tool, so the model must answer. If a turn still ends without an answer, the client gets one line that says why.</dd></div>
             <div><dt>2 GiB</dt><dd>of memory, no swap, 300 tasks, in a systemd user scope where one can be made</dd></div>
           </dl>
         </div>
@@ -698,6 +697,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:4300 ANTHROPIC_AUTH_TOKEN=&lt;your key&gt; c
       <ul class="limits-list">
         <li>The model finds old detail by the words in <code>log.md</code>, not by meaning. While a call runs, the client gets no event.</li>
         <li>To the model, the tool is one of the client's tools. A model may look for <code>log.md</code> with Claude Code's own Bash or Read, find nothing, and answer that there is no log. Qwen4 did that in 2 of 7 live sessions.</li>
+        <li>Qwen4 rarely ends a reply with only thinking and no answer, and why is not known yet. The client then gets a line saying the model ended without an answer, and asking again continues.</li>
         <li>Only the Anthropic Messages API gets the meta layer. OpenAI chat completions pass through.</li>
         <li>If compaction stalls, the live context grows to 150k. Past that, the oldest uncompacted messages leave the view until it catches up. They stay in the log, but nothing summarizes them.</li>
         <li>States stay per session: no compaction spans the sessions of a key.</li>
@@ -711,7 +711,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:4300 ANTHROPIC_AUTH_TOKEN=&lt;your key&gt; c
     <div class="wrap">
       <p class="kicker">git log --oneline --reverse</p>
       <h2>How it was built</h2>
-      <p class="prose sub">One step at a time, each implemented, reviewed from three sides, fixed and then committed.</p>
+      <p class="prose sub">One step at a time. The lettered steps were each implemented, reviewed from three sides, fixed and then committed.</p>
       <ol class="glog">
         <li><code>9e691c1</code><span>Fork of localmaxxing as it stood on 2026-12-12</span></li>
         <li><code>9b7a1e6</code><span>Step A: uncursed gets its own name, port and store</span></li>
@@ -723,6 +723,8 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:4300 ANTHROPIC_AUTH_TOKEN=&lt;your key&gt; c
         <li><code>23c7b34</code><span>Deploy: one instance per model name</span></li>
         <li><code>7addc6f</code><span>Step G: <code>--cursed</code>, the sessions of one API key share one log</span></li>
         <li><code>4d0e2a1</code><span>README: the router serves the four names</span></li>
+        <li><code>780e7c8</code><span>Drop <code>&lt;original-request&gt;</code>: the first message is in <code>log.md</code> like every other one</span></li>
+        <li><code>7a12729</code><span>The note of a turn without an answer says what ended it</span></li>
       </ol>
     </div>
   </section>

@@ -331,8 +331,6 @@ impl Drop for Turn {
     }
 }
 
-/// The proxy's own words when a turn would otherwise end with nothing visible.
-const NO_ANSWER: &str = "(uncursed: the lookups of this turn ran out before an answer was written. Ask again to continue.)";
 
 /// The calls of our tool that one round may run. Each one beyond them gets a refusal as its result (loop.mjs:17,
 /// MAX_CALLS_PER_ROUND).
@@ -621,6 +619,22 @@ impl Turn {
         }
     }
 
+    /// The proxy's own words when a turn would otherwise end with nothing visible. They say what ended it: a limit
+    /// that took the tool away (and the model still wrote nothing), or the model, which ended its reply without text on
+    /// its own. Until 2026-12-14 the words of a limit were shown for both, and Qwen4 had ended 4 of 1,282 replies of
+    /// one session that way, each with only its thinking and after no lookup.
+    fn no_answer(&self) -> String {
+        let tail = "before an answer was written. Ask again to continue.)";
+        match self.forced {
+            Some("rounds") => {
+                let n = self.app.cfg.tool.max_rounds;
+                format!("(uncursed: the lookups of this turn ran out ({n} round{}) {tail}", if n == 1 { "" } else { "s" })
+            }
+            Some(_) => format!("(uncursed: the lookups of this turn reached the context limit ({} tokens) {tail}", self.app.cfg.meta.max_live),
+            None => "(uncursed: the model ended its reply without writing an answer. Ask again to continue.)".to_string(),
+        }
+    }
+
     async fn send(&self, tx: &mpsc::Sender<Result<Frame<Bytes>, BoxError>>, v: &Value) -> Result<(), Fail> {
         tx.send(Ok(Frame::data(sse::encode(v)))).await.map_err(|_| Fail::Gone)
     }
@@ -681,12 +695,13 @@ impl Turn {
 
     async fn finish_stream(&mut self, tx: &mpsc::Sender<Result<Frame<Bytes>, BoxError>>, delta: Option<Value>) -> Result<(), Fail> {
         if !has_answer(&self.visible) {
+            let words = self.no_answer();
             let i = self.next_idx;
             self.next_idx += 1;
             self.send(tx, &json!({"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": ""}})).await?;
-            self.send(tx, &json!({"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": NO_ANSWER}})).await?;
+            self.send(tx, &json!({"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": words}})).await?;
             self.send(tx, &json!({"type": "content_block_stop", "index": i})).await?;
-            self.visible.push(json!({"type": "text", "text": NO_ANSWER}));
+            self.visible.push(json!({"type": "text", "text": words}));
         }
         let mut d = delta.unwrap_or_else(|| json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {}}));
         if !self.visible.iter().any(is_tool_use) && d.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("tool_use") {
@@ -783,7 +798,8 @@ impl Turn {
                 let mut out = first_msg.unwrap_or(v.clone());
                 self.keep_reply();
                 if !has_answer(&self.visible) {
-                    self.visible.push(json!({"type": "text", "text": NO_ANSWER}));
+                    let words = self.no_answer();
+                    self.visible.push(json!({"type": "text", "text": words}));
                 }
                 out["content"] = Value::Array(self.visible.clone());
                 let mut stop = stop.unwrap_or_else(|| "end_turn".into());
